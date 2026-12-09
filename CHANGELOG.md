@@ -1,0 +1,88 @@
+# Changelog
+
+All notable changes to this project are documented here.
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
+## [Unreleased]
+
+### Added
+
+- `install.sh`, `update.sh` and `uninstall.sh` (docker-watchdog
+  style): canonical install under `/opt/ntfy-send`, symlinks in
+  `/usr/local/bin`, config `/etc/ntfy-send/.env` (`0600`, never
+  overwritten), ownership marker, version no-op and downgrade guard
+  in `update.sh`, backups under `/opt/ntfy-send/backup/<timestamp>/`,
+  `--purge` removal in `uninstall.sh`. See `docs/INSTALL.md`.
+- SSH session duration: the logout message ends with `Session lasted
+  2h 13m.` when the login was recorded (state in `/run/ntfy-send/`,
+  fallback `/tmp/ntfy-send/`).
+- Root logins are urgent (priority 5) and flagged as `ROOT` in title
+  and message; root logouts keep priority 2 with the `root` tag.
+- New-IP warning: the first login from an unknown remote host sends
+  a priority-4 warning, tags it `new-ip` and records the host in
+  `/var/lib/ntfy-send/known-ips` (disable with
+  `NTFY_NEW_IP_WARNING=false`).
+- New `ntfy-send` options: `--click=URL`, `--delay=VALUE`, `--markdown`,
+  `--attach=URL`, `--icon=URL`, `--actions=VALUE`, `--dry-run` and
+  `--version`; full `--help` output.
+- Message from stdin: `ntfy-send -` or piped input with no message argument.
+- Priority names for `--prio`: `min`, `low`, `default`, `high`, `max`,
+  `urgent` (mapped to 1-5).
+- `VERSION` file (`1.0.0`, proposal — not released or tagged yet).
+- `docs/CONFIGURATION.md`, `docs/USAGE.md`, `docs/SECURITY.md`,
+  `docs/SSH.md`; README rewritten to the docker-watchdog template.
+- `tests/run.sh` with a mock `curl` (no network needed) and
+  `.github/workflows/ci.yml` (ShellCheck, `bash -n`, tests).
+
+### Changed
+
+- The env file is now parsed as data, never sourced: only `SERVER`,
+  `TOKEN` and `DEFAULT_TOPIC` are recognised, unknown keys are ignored,
+  quoted values and `export ` prefixes are supported. This fixes the
+  previous `source "$ENV_FILE"` code-execution risk.
+- Validation: `SERVER` must be an `http(s)` URL, topics must match
+  `^[A-Za-z0-9_-]{1,64}$`, `--prio` accepts 1-5 or a name, and CR/LF
+  characters are rejected in all header values (header injection).
+- `curl` now uses `--connect-timeout 5 --max-time 15` and canonical
+  `X-*` headers (`X-Title`, `X-Priority`, `X-Tags`, `X-Click`,
+  `X-Delay`, `X-Markdown`, `X-Attach`, `X-Icon`, `X-Actions`).
+- `ssh-login-notify.sh`: the timestamp is now part of the message, the
+  service (`PAM_SERVICE`) and tty (`PAM_TTY`) are included,
+  `NTFY_SEND_BIN` overrides the `ntfy-send` path (default is now
+  `/usr/local/bin/ntfy-send` with a legacy `/usr/bin/ntfy-send`
+  fallback), missing/non-executable `ntfy-send` and failed
+  deliveries are logged with `logger -t ssh-login-notify`, unknown
+  `PAM_TYPE` values exit 0.
+- Canonical paths moved from `/usr/bin` to `/opt/ntfy-send` plus
+  symlinks in `/usr/local/bin` (see `docs/INSTALL.md`); the old
+  `/usr/bin` locations are documented as legacy and are not touched
+  by the installer.
+- `ntfy-send --version` now resolves the symlink to the real script,
+  so the installed command reports the real version instead of
+  `dev`.
+- `tests/install.sh` covers install/update/uninstall against
+  temporary paths; `docs/INSTALL.md` and `docs/SSH.md` document the
+  new behaviour. Failed logins are deliberately NOT reported from
+  the PAM hook (see `docs/SSH.md` for the reasoning).
+- `.env.example` is now commented and contains placeholders only.
+- `.gitignore` ignores `.env` and `*.log`.
+
+### Fixed
+
+- README typos: `.ENV` is now `.env`, "enviremont" fixed; the empty
+  Preface / Quick Overview / Usage sections are filled in.
+- A lone `-` as the message argument was rejected as an unknown
+  option; it is now the stdin marker again (found by the test suite:
+  65 passed / 6 failed before the fix, 71 passed / 0 failed after).
+
+## History (before this changelog)
+
+- 2026-10-18 — Improve error handling for command-line options
+  (`9a24c41`).
+- 2026-10-18 — Improve error handling in `ntfy-send.sh` (`1a7a1f7`).
+- 2026-10-18 — Add custom topic support to `ntfy-send.sh` (`3f56458`).
+- 2026-10-18 — Add `TOKEN` variable to `.env.example` (`824de8b`).
+- 2026-10-18 — Replace basic auth with `Bearer $TOKEN` authorization
+  (`852fbd6`).
+- 2025-01-15 — Repository created; initial `ntfy-send.sh`,
+  `ssh-login-notify.sh` and README.

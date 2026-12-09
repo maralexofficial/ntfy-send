@@ -1,0 +1,193 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+# ntfy-send installer.
+#
+# Installs ntfy-send system-wide:
+#   program files  /opt/ntfy-send/ (ntfy-send.sh, ssh-login-notify.sh,
+#                  install.sh, update.sh, uninstall.sh, VERSION)
+#   symlinks       /usr/local/bin/ntfy-send,
+#                  /usr/local/bin/ssh-login-notify
+#   configuration  /etc/ntfy-send/.env (0600, created from .env.example
+#                  only when missing, never overwritten)
+#
+# Run from a git clone, or piped from GitHub:
+#   curl -fsSL https://raw.githubusercontent.com/maralexofficial/ntfy-send/main/install.sh | sudo bash
+#
+# Re-running install.sh over an existing installation is refused by
+# default: use update.sh for updates. Set NTFY_SEND_ALLOW_REINSTALL=true
+# only for an explicit full reinstall.
+#
+# Testing overrides (see docs/INSTALL.md): NTFY_SEND_ROOT prefixes all
+# paths, NTFY_SEND_INSTALL_DIR / NTFY_SEND_BIN_DIR /
+# NTFY_SEND_CONFIG_DIR override single paths, NTFY_SEND_TEST_INSTALL=true
+# skips the root and standard-path checks, NTFY_SEND_SOURCE_DIR forces a
+# source directory instead of the clone/download detection.
+
+REPOSITORY="https://github.com/maralexofficial/ntfy-send"
+ROOT="${NTFY_SEND_ROOT:-}"
+INSTALL_DIR="${NTFY_SEND_INSTALL_DIR:-${ROOT}/opt/ntfy-send}"
+BIN_DIR="${NTFY_SEND_BIN_DIR:-${ROOT}/usr/local/bin}"
+CONFIG_DIR="${NTFY_SEND_CONFIG_DIR:-${ROOT}/etc/ntfy-send}"
+CONFIG_FILE="$CONFIG_DIR/.env"
+REF="${NTFY_SEND_REF:-main}"
+ALLOW_REINSTALL="${NTFY_SEND_ALLOW_REINSTALL:-false}"
+TEST_INSTALL="${NTFY_SEND_TEST_INSTALL:-false}"
+SOURCE_DIR_OVERRIDE="${NTFY_SEND_SOURCE_DIR:-}"
+MARKER="$INSTALL_DIR/.ntfy-send-install"
+MARKER_LINE="ntfy-send:system:v1"
+TEMP_DIR=""
+
+info() { printf '[INFO] %s\n' "$*"; }
+success() { printf '[ OK ] %s\n' "$*"; }
+warn() { printf '[WARN] %s\n' "$*" >&2; }
+fail() { printf '[FAIL] %s\n' "$*" >&2; exit 1; }
+
+installer_error_trap() {
+  local exit_code=$?
+  trap - ERR
+  fail "Installation stopped after an unexpected command failure (exit code $exit_code). Review the preceding output."
+}
+installer_signal_trap() {
+  local signal="$1" exit_code="$2"
+  trap - "$signal"
+  warn "Installation aborted by $signal."
+  exit "$exit_code"
+}
+trap installer_error_trap ERR
+trap 'installer_signal_trap INT 130' INT
+trap 'installer_signal_trap TERM 143' TERM
+
+cleanup() {
+  if [[ -n "$TEMP_DIR" && -d "$TEMP_DIR" ]]; then rm -rf -- "$TEMP_DIR"; fi
+}
+trap cleanup EXIT
+
+if [[ "$(uname -s)" != "Linux" ]]; then fail "ntfy-send currently supports Linux only."; fi
+
+if [[ "$TEST_INSTALL" != "true" ]]; then
+  [[ "$INSTALL_DIR" == "/opt/ntfy-send" ]] || fail "Refusing a non-standard installation directory outside test mode: $INSTALL_DIR"
+  [[ "$BIN_DIR" == "/usr/local/bin" && "$CONFIG_DIR" == "/etc/ntfy-send" ]] || fail "Refusing overridden system paths outside test mode."
+  if [[ "$(id -u)" -ne 0 ]]; then
+    fail "Run the installer as root: curl -fsSL https://raw.githubusercontent.com/maralexofficial/ntfy-send/main/install.sh | sudo bash"
+  fi
+fi
+
+for command_name in bash tar install ln readlink; do
+  command -v "$command_name" >/dev/null 2>&1 || fail "Required command not found: $command_name"
+done
+
+# --- Resolve the source ------------------------------------------------------
+# 1. Explicit override (tests). 2. The directory this script runs from,
+#    when it holds a checkout (git clone). 3. Download the tarball.
+SOURCE_ROOT=""
+if [[ -n "$SOURCE_DIR_OVERRIDE" ]]; then
+  SOURCE_ROOT="$SOURCE_DIR_OVERRIDE"
+else
+  SCRIPT_PATH="${BASH_SOURCE[0]:-}"
+  if [[ -n "$SCRIPT_PATH" && -f "$SCRIPT_PATH" ]]; then
+    SCRIPT_DIR="$(cd -- "$(dirname -- "$SCRIPT_PATH")" && pwd -P)"
+    if [[ -x "$SCRIPT_DIR/ntfy-send.sh" && -f "$SCRIPT_DIR/.env.example" && -f "$SCRIPT_DIR/VERSION" ]]; then
+      SOURCE_ROOT="$SCRIPT_DIR"
+    fi
+  fi
+fi
+
+if [[ -z "$SOURCE_ROOT" ]]; then
+  command -v curl >/dev/null 2>&1 || fail "curl is required for online installation."
+  info "Downloading ntfy-send from GitHub ($REF)..."
+  TEMP_DIR="$(mktemp -d)"
+  mkdir -p "$TEMP_DIR/source"
+  ARCHIVE="$TEMP_DIR/ntfy-send.tar.gz"
+  [[ "$REF" =~ ^[A-Za-z0-9._/-]+$ && "$REF" != *".."* ]] || fail "Invalid source ref: $REF"
+  curl --fail --silent --show-error --location "$REPOSITORY/archive/$REF.tar.gz" -o "$ARCHIVE" || fail "Could not download the repository archive from GitHub."
+  tar -xzf "$ARCHIVE" --strip-components=1 -C "$TEMP_DIR/source" || fail "Could not extract the downloaded repository archive."
+  SOURCE_ROOT="$TEMP_DIR/source"
+fi
+
+for required in ntfy-send.sh ssh-login-notify.sh .env.example VERSION install.sh update.sh uninstall.sh; do
+  [[ -f "$SOURCE_ROOT/$required" ]] || fail "Required file missing in source: $required"
+done
+[[ -x "$SOURCE_ROOT/ntfy-send.sh" ]] || fail "ntfy-send.sh is not executable in the source."
+[[ -x "$SOURCE_ROOT/ssh-login-notify.sh" ]] || fail "ssh-login-notify.sh is not executable in the source."
+
+NEW_VERSION="$(tr -d '[:space:]' < "$SOURCE_ROOT/VERSION")"
+[[ "$NEW_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "Invalid version in source VERSION file: '$NEW_VERSION'"
+
+# --- Safety checks on the install directory ---------------------------------
+[[ "$INSTALL_DIR" == /* && "$INSTALL_DIR" != "/" && "$INSTALL_DIR" != "/opt" && "$INSTALL_DIR" != "/usr" && "$INSTALL_DIR" != "/usr/local" && "$INSTALL_DIR" != "/var" && "$INSTALL_DIR" != "/etc" ]] || fail "Unsafe installation directory path: $INSTALL_DIR"
+[[ "${INSTALL_DIR##*/}" == "ntfy-send" ]] || fail "Installation directory must be named ntfy-send."
+[[ ! -L "$INSTALL_DIR" ]] || fail "Refusing a symlinked installation directory: $INSTALL_DIR"
+if [[ -e "$INSTALL_DIR" && ! -d "$INSTALL_DIR" ]]; then fail "Installation path exists but is not a directory: $INSTALL_DIR"; fi
+
+if [[ -f "$MARKER" ]]; then
+  if [[ "$(head -n 1 "$MARKER")" == "$MARKER_LINE" && "$ALLOW_REINSTALL" != "true" ]]; then
+    fail "ntfy-send is already installed at $INSTALL_DIR (version $(tr -d '[:space:]' < "$INSTALL_DIR/VERSION" 2>/dev/null || echo unknown)). Use update.sh to update it instead of re-running install.sh. Set NTFY_SEND_ALLOW_REINSTALL=true only if you really mean a full reinstall."
+  fi
+  [[ "$(head -n 1 "$MARKER")" == "$MARKER_LINE" ]] || fail "Installation ownership marker is invalid: $MARKER"
+elif [[ -d "$INSTALL_DIR" ]]; then
+  # An existing directory without our marker is adopted only when it
+  # holds nothing but our own files (or a leftover backup/ directory
+  # from an uninstall that kept the backups). Anything else is refused,
+  # so the installer never writes into an unrelated directory.
+  for entry in "$INSTALL_DIR"/* "$INSTALL_DIR"/.*; do
+    [[ -e "$entry" ]] || continue
+    case "${entry##*/}" in
+      .|..) continue ;;
+      ntfy-send.sh|ssh-login-notify.sh|install.sh|update.sh|uninstall.sh|VERSION|.env.example|.ntfy-send-install|backup) ;;
+      *) fail "Refusing to adopt a non-ntfy-send directory: $INSTALL_DIR (unexpected entry: ${entry##*/})" ;;
+    esac
+  done
+fi
+
+info "Installing ntfy-send $NEW_VERSION to $INSTALL_DIR"
+install -d -m 0755 "$INSTALL_DIR"
+install -d -m 0755 "$BIN_DIR"
+install -d -m 0755 "$CONFIG_DIR"
+
+# --- Program files -----------------------------------------------------------
+for script in ntfy-send.sh ssh-login-notify.sh install.sh update.sh uninstall.sh; do
+  install -m 0755 "$SOURCE_ROOT/$script" "$INSTALL_DIR/$script"
+done
+install -m 0644 "$SOURCE_ROOT/VERSION" "$INSTALL_DIR/VERSION"
+install -m 0644 "$SOURCE_ROOT/.env.example" "$INSTALL_DIR/.env.example"
+
+if [[ -e "$MARKER" || -L "$MARKER" ]]; then
+  [[ -f "$MARKER" && ! -L "$MARKER" && "$(head -n 1 "$MARKER")" == "$MARKER_LINE" ]] || fail "Installation ownership marker is invalid: $MARKER"
+else
+  printf '%s\nsource=%s\n' "$MARKER_LINE" "system" > "$MARKER"
+  chmod 0600 "$MARKER"
+fi
+
+# --- Configuration (never overwrite an existing .env) -----------------------
+if [[ -f "$CONFIG_FILE" ]]; then
+  info "Keeping existing configuration: $CONFIG_FILE"
+else
+  install -m 0600 "$SOURCE_ROOT/.env.example" "$CONFIG_FILE"
+  info "Created $CONFIG_FILE from .env.example — edit SERVER, TOKEN and DEFAULT_TOPIC."
+fi
+chmod 0600 "$CONFIG_FILE" 2>/dev/null || true
+
+# --- Symlinks ----------------------------------------------------------------
+ln -sf "$INSTALL_DIR/ntfy-send.sh" "$BIN_DIR/ntfy-send"
+ln -sf "$INSTALL_DIR/ssh-login-notify.sh" "$BIN_DIR/ssh-login-notify"
+
+# --- Legacy location ---------------------------------------------------------
+if [[ -z "$ROOT" && ( -e /usr/bin/ntfy-send || -e /usr/bin/ssh-login-notify ) ]]; then
+  warn "A legacy manual install exists under /usr/bin. /usr/local/bin comes first in the default PATH, so the new install wins; remove the /usr/bin files when you are sure the new install works."
+fi
+
+# --- Verification ------------------------------------------------------------
+INSTALLED_VERSION="$("$BIN_DIR/ntfy-send" --version 2>/dev/null)" || fail "Verification failed: $BIN_DIR/ntfy-send --version did not run."
+[[ "$INSTALLED_VERSION" == "ntfy-send $NEW_VERSION" ]] || fail "Verification failed: installed version is '$INSTALLED_VERSION', expected 'ntfy-send $NEW_VERSION'."
+NTFY_ENV_FILE="$CONFIG_FILE" "$BIN_DIR/ntfy-send" --dry-run "ntfy-send test" >/dev/null 2>&1 || fail "Verification failed: $BIN_DIR/ntfy-send --dry-run did not succeed. Check $CONFIG_FILE."
+[[ -x "$BIN_DIR/ssh-login-notify" ]] || fail "Verification failed: $BIN_DIR/ssh-login-notify is not executable."
+
+success "ntfy-send $NEW_VERSION installed."
+info "Next steps:"
+info "  1. Edit $CONFIG_FILE (SERVER, TOKEN, DEFAULT_TOPIC)."
+info "  2. Test: ntfy-send --dry-run \"Test message\"   (sends nothing)"
+info "         ntfy-send \"Hello from ntfy-send\"       (sends a real notification)"
+info "  3. SSH notifications: add to /etc/pam.d/sshd:"
+info "       session optional pam_exec.so /usr/local/bin/ssh-login-notify"
+info "  Update later with update.sh, remove with uninstall.sh (see docs/INSTALL.md)."
