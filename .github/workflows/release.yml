@@ -1,0 +1,65 @@
+name: Release
+
+# Creates a GitHub Release (with artifacts) when a version tag is pushed.
+# Tagging is the release trigger: see docs/RELEASING.md.
+# Example: git tag v1.0.0 && git push origin v1.0.0
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build artifacts and publish release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Check tag matches VERSION
+        run: |
+          TAG="${GITHUB_REF_NAME#v}"
+          VERSION="$(cat VERSION)"
+          if [ "$TAG" != "$VERSION" ]; then
+            echo "Tag $GITHUB_REF_NAME does not match VERSION $VERSION." >&2
+            exit 1
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+
+      - name: Check Bash syntax
+        run: bash -n ntfy-send.sh ssh-login-notify.sh install.sh update.sh uninstall.sh tests/run.sh tests/install.sh
+
+      - name: Run ShellCheck
+        uses: ludeeus/action-shellcheck@2.0.0
+        with:
+          scandir: .
+          ignore_paths: .git
+
+      - name: Run tests (mock curl, no network)
+        run: ./tests/run.sh
+
+      - name: Run installer tests (temporary paths, no network)
+        run: ./tests/install.sh
+
+      - name: Build artifacts
+        run: |
+          mkdir -p dist
+          tar --owner=0 --group=0 -czf "dist/ntfy-send-${VERSION}.tar.gz" \
+            ntfy-send.sh ssh-login-notify.sh install.sh update.sh uninstall.sh \
+            README.md LICENSE CHANGELOG.md VERSION .env.example docs
+          cd dist
+          sha256sum "ntfy-send-${VERSION}.tar.gz" > SHA256SUMS
+          ls -l
+
+      - name: Create release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/ntfy-send-*.tar.gz
+            dist/SHA256SUMS
+          generate_release_notes: true
+          draft: false
+          prerelease: false
