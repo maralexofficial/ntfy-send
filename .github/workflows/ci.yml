@@ -1,0 +1,29 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  checks:
+    name: Shell checks and tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Check Bash syntax
+        run: bash -n ntfy-send.sh ssh-login-notify.sh install.sh update.sh uninstall.sh tests/run.sh tests/install.sh
+
+      - name: Run ShellCheck
+        uses: ludeeus/action-shellcheck@2.0.0
+        with:
+          scandir: .
+          ignore_paths: .git
+
+      - name: Run tests (mock curl, no network)
+        run: ./tests/run.sh
+
+      - name: Run installer tests (temporary paths, no network)
+        run: ./tests/install.sh
