@@ -5,7 +5,7 @@ set -Eeuo pipefail
 #
 # Installs ntfy-send system-wide:
 #   program files  /opt/ntfy-send/ (ntfy-send.sh, ssh-login-notify.sh,
-#                  install.sh, update.sh, uninstall.sh, VERSION)
+#                  install.sh, update.sh, uninstall.sh, migrate.sh, VERSION)
 #   symlinks       /usr/local/bin/ntfy-send,
 #                  /usr/local/bin/ssh-login-notify
 #   configuration  /etc/ntfy-send/.env (0600, created from .env.example
@@ -105,7 +105,7 @@ if [[ -z "$SOURCE_ROOT" ]]; then
   SOURCE_ROOT="$TEMP_DIR/source"
 fi
 
-for required in ntfy-send.sh ssh-login-notify.sh .env.example VERSION install.sh update.sh uninstall.sh; do
+for required in ntfy-send.sh ssh-login-notify.sh .env.example VERSION install.sh update.sh uninstall.sh migrate.sh; do
   [[ -f "$SOURCE_ROOT/$required" ]] || fail "Required file missing in source: $required"
 done
 [[ -x "$SOURCE_ROOT/ntfy-send.sh" ]] || fail "ntfy-send.sh is not executable in the source."
@@ -134,7 +134,7 @@ elif [[ -d "$INSTALL_DIR" ]]; then
     [[ -e "$entry" ]] || continue
     case "${entry##*/}" in
       .|..) continue ;;
-      ntfy-send.sh|ssh-login-notify.sh|install.sh|update.sh|uninstall.sh|VERSION|.env.example|.ntfy-send-install|backup) ;;
+      ntfy-send.sh|ssh-login-notify.sh|install.sh|update.sh|uninstall.sh|migrate.sh|VERSION|.env.example|.ntfy-send-install|backup) ;;
       *) fail "Refusing to adopt a non-ntfy-send directory: $INSTALL_DIR (unexpected entry: ${entry##*/})" ;;
     esac
   done
@@ -146,7 +146,7 @@ install -d -m 0755 "$BIN_DIR"
 install -d -m 0755 "$CONFIG_DIR"
 
 # --- Program files -----------------------------------------------------------
-for script in ntfy-send.sh ssh-login-notify.sh install.sh update.sh uninstall.sh; do
+for script in ntfy-send.sh ssh-login-notify.sh install.sh update.sh uninstall.sh migrate.sh; do
   install -m 0755 "$SOURCE_ROOT/$script" "$INSTALL_DIR/$script"
 done
 install -m 0644 "$SOURCE_ROOT/VERSION" "$INSTALL_DIR/VERSION"
@@ -174,7 +174,7 @@ ln -sf "$INSTALL_DIR/ssh-login-notify.sh" "$BIN_DIR/ssh-login-notify"
 
 # --- Legacy location ---------------------------------------------------------
 if [[ -z "$ROOT" && ( -e /usr/bin/ntfy-send || -e /usr/bin/ssh-login-notify ) ]]; then
-  warn "A legacy manual install exists under /usr/bin. /usr/local/bin comes first in the default PATH, so the new install wins; remove the /usr/bin files when you are sure the new install works."
+  warn "A legacy manual install exists under /usr/bin. Run migrate.sh to move it to the canonical layout cleanly (backup, PAM line, old files moved); until then /usr/local/bin wins in the default PATH."
 fi
 
 # --- Verification ------------------------------------------------------------

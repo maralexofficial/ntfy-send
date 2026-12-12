@@ -159,7 +159,7 @@ if [[ -z "$SOURCE_ROOT" ]]; then
   SOURCE_ROOT="$TEMP_DIR/source"
 fi
 
-for required in ntfy-send.sh ssh-login-notify.sh .env.example VERSION install.sh update.sh uninstall.sh; do
+for required in ntfy-send.sh ssh-login-notify.sh .env.example VERSION install.sh update.sh uninstall.sh migrate.sh; do
   [[ -f "$SOURCE_ROOT/$required" ]] || fail "Required file missing in source: $required"
 done
 
@@ -183,7 +183,7 @@ TIMESTAMP="$(date +%Y%m%d-%H%M%S)"
 BACKUP_DIR="$INSTALL_DIR/backup/$TIMESTAMP"
 info "Backing up the current installation to $BACKUP_DIR"
 install -d -m 0755 "$BACKUP_DIR"
-for backup_file in ntfy-send.sh ssh-login-notify.sh install.sh update.sh uninstall.sh VERSION .env.example .ntfy-send-install; do
+for backup_file in ntfy-send.sh ssh-login-notify.sh install.sh update.sh uninstall.sh migrate.sh VERSION .env.example .ntfy-send-install; do
   if [[ -f "$INSTALL_DIR/$backup_file" ]]; then
     cp -a "$INSTALL_DIR/$backup_file" "$BACKUP_DIR/$backup_file"
   fi
@@ -194,7 +194,7 @@ if [[ -f "$CONFIG_FILE" ]]; then
 fi
 
 # --- Replace program files (the .env is never touched) -----------------------
-for script in ntfy-send.sh ssh-login-notify.sh install.sh update.sh uninstall.sh; do
+for script in ntfy-send.sh ssh-login-notify.sh install.sh update.sh uninstall.sh migrate.sh; do
   install -m 0755 "$SOURCE_ROOT/$script" "$INSTALL_DIR/$script"
 done
 install -m 0644 "$SOURCE_ROOT/VERSION" "$INSTALL_DIR/VERSION"

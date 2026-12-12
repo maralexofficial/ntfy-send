@@ -1,14 +1,15 @@
-# Installation, update and uninstallation
+# Installation, migration, update and uninstallation
 
 ## Canonical paths
 
 | Purpose | Canonical path |
 |---|---|
-| Program files | `/opt/ntfy-send/` (`ntfy-send.sh`, `ssh-login-notify.sh`, `install.sh`, `update.sh`, `uninstall.sh`, `VERSION`, `.env.example`) |
+| Program files | `/opt/ntfy-send/` (`ntfy-send.sh`, `ssh-login-notify.sh`, `install.sh`, `update.sh`, `uninstall.sh`, `migrate.sh`, `VERSION`, `.env.example`) |
 | `ntfy-send` command | `/usr/local/bin/ntfy-send` (symlink to `/opt/ntfy-send/ntfy-send.sh`) |
 | `ssh-login-notify` command | `/usr/local/bin/ssh-login-notify` (symlink to `/opt/ntfy-send/ssh-login-notify.sh`) |
 | Configuration (contains the token) | `/etc/ntfy-send/.env` (mode `0600`) |
 | Update backups | `/opt/ntfy-send/backup/<timestamp>/` |
+| Migration backups | `/opt/ntfy-send/backup/migrate-<timestamp>/` |
 | SSH session state (login epochs) | `/run/ntfy-send/` (fallback `/tmp/ntfy-send/`) |
 | Known SSH hosts | `/var/lib/ntfy-send/known-ips` |
 | Ownership marker | `/opt/ntfy-send/.ntfy-send-install` (first line `ntfy-send:system:v1`) |
@@ -18,11 +19,12 @@ installer and updater refuse to adopt or delete a directory without
 it. Upgrades preserve the configuration and the history (backups).
 
 > **Legacy path:** older manual installs used `/usr/bin/ntfy-send`
-> and `/usr/bin/ssh-login-notify`. The installer does not touch them;
-> `/usr/local/bin` comes first in the default `PATH`, so the new
-> install wins. Remove the `/usr/bin` files once the new install is
-> verified. `ssh-login-notify.sh` also falls back to
-> `/usr/bin/ntfy-send` when `/usr/local/bin/ntfy-send` is missing.
+> and `/usr/bin/ssh-login-notify`. Do not install over them with
+> `install.sh` — that would leave two installations side by side
+> while PAM keeps calling the old script. Use `migrate.sh` instead
+> (see [Migrating an existing installation](#migrating-an-existing-installation)).
+> `ssh-login-notify.sh` also falls back to `/usr/bin/ntfy-send` when
+> `/usr/local/bin/ntfy-send` is missing.
 
 ## Installation
 
@@ -82,6 +84,62 @@ For SSH notifications, add the hook to `/etc/pam.d/sshd` (see
 ```text
 session optional pam_exec.so /usr/local/bin/ssh-login-notify
 ```
+
+## Migrating an existing installation
+
+Installations from before the canonical layout (the old README told
+you to copy the scripts to `/usr/bin/` by hand) are migrated with
+`migrate.sh`, not with `install.sh` or `update.sh`. The three entry
+paths stay separate: `install.sh` is for a fresh host, `migrate.sh`
+moves a legacy manual install to the canonical layout, and
+`update.sh` moves a canonical install to a newer version.
+
+Preview first (changes nothing), then migrate:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/maralexofficial/ntfy-send/main/migrate.sh | sudo bash -s -- --dry-run
+curl -fsSL https://raw.githubusercontent.com/maralexofficial/ntfy-send/main/migrate.sh | sudo bash -s -- --yes
+```
+
+Or from a clone:
+
+```bash
+cd ntfy-send
+sudo bash migrate.sh --dry-run
+sudo bash migrate.sh
+```
+
+What `migrate.sh` does, in order:
+
+1. Detects the legacy installation (`/usr/bin/ntfy-send`,
+   `/usr/bin/ssh-login-notify`, `/etc/ntfy-send/.env`, and the PAM
+   line in `/etc/pam.d/sshd`). When the canonical install already
+   exists and nothing legacy remains, it exits `0` and changes
+   nothing. When no legacy installation exists, it exits non-zero
+   and points at `install.sh`.
+2. Prints a preview and asks for confirmation (default: no).
+   `--dry-run` prints the preview and changes nothing. When stdin
+   is piped and no terminal is available, it refuses and tells you
+   to re-run with `--yes` instead of guessing.
+3. Backs up the old `/usr/bin` files, `.env` and `/etc/pam.d/sshd`
+   under `/opt/ntfy-send/backup/migrate-<timestamp>/` (the `.env`
+   backup is mode `0600`).
+4. Installs the canonical layout via `install.sh`, preserving the
+   existing `/etc/ntfy-send/.env` byte-for-byte and setting its
+   mode to `0600`.
+5. Rewrites only the legacy PAM line in `/etc/pam.d/sshd` from
+   `/usr/bin/ssh-login-notify` to `/usr/local/bin/ssh-login-notify`;
+   every other line stays untouched. When no such line exists, none
+   is added silently — the script prints the exact line to add.
+6. Verifies the migrated install (`ntfy-send --version`,
+   `ntfy-send --dry-run` with the preserved `.env`,
+   `ssh-login-notify` executable, PAM line). On failure it reports
+   the backup location and leaves the legacy files in place.
+7. Only after verification, moves recognised legacy `/usr/bin`
+   files into `backup/migrate-<timestamp>/moved-from-usr-bin/`.
+   They are never deleted outright. A file that does not look like
+   an ntfy-send legacy file (for example a symlink to somewhere
+   unexpected) is warned about and left in place.
 
 ## Updating
 
@@ -169,6 +227,10 @@ system paths. They are not part of a normal install:
 | `NTFY_SEND_REF` | Git ref for the online download (default `main`). |
 | `NTFY_SEND_ALLOW_REINSTALL=true` | Let `install.sh` overwrite an existing install. |
 | `NTFY_SEND_ALLOW_DOWNGRADE=true` | Let `update.sh` downgrade (same as `--allow-downgrade`). |
+| `NTFY_SEND_OLD_BIN_DIR` | Legacy binary directory for `migrate.sh` (default `/usr/bin`, prefixed by `NTFY_SEND_ROOT`). |
+| `NTFY_SEND_CONFIG_FILE` | `.env` file path for `migrate.sh` (must be named `.env`; default `/etc/ntfy-send/.env`). |
+| `NTFY_SEND_PAM_FILE` | PAM file for `migrate.sh` (default `/etc/pam.d/sshd`, prefixed by `NTFY_SEND_ROOT`). |
+| `NTFY_SEND_MIGRATE_TIMESTAMP` | Fixed timestamp for the migration backup directory name (tests). |
 
 Example (what the test suite does):
 

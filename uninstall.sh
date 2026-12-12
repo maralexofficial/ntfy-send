@@ -102,7 +102,7 @@ done
 # uninstall.sh itself is removed last: bash still reads the running
 # script from its (now unlinked) inode on Linux, but deleting it last
 # keeps the failure mode obvious if that ever changes.
-for installed_file in ntfy-send.sh ssh-login-notify.sh install.sh update.sh VERSION .env.example .ntfy-send-install; do
+for installed_file in ntfy-send.sh ssh-login-notify.sh install.sh update.sh migrate.sh VERSION .env.example .ntfy-send-install; do
   rm -f -- "$INSTALL_DIR/$installed_file"
 done
 rm -f -- "$INSTALL_DIR/uninstall.sh"

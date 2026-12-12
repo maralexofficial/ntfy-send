@@ -7,6 +7,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- `migrate.sh`: moves a legacy manual installation
+  (`/usr/bin/ntfy-send`, `/usr/bin/ssh-login-notify`, legacy PAM
+  line) to the canonical layout — dry-run preview, confirmation
+  (default no, `--yes` for piped runs), backup under
+  `/opt/ntfy-send/backup/migrate-<timestamp>/`, `.env` preserved
+  byte-for-byte, only the PAM line rewritten, old files moved into
+  the backup after verification, never deleted outright. See
+  `docs/INSTALL.md`.
 - `install.sh`, `update.sh` and `uninstall.sh` (docker-watchdog
   style): canonical install under `/opt/ntfy-send`, symlinks in
   `/usr/local/bin`, config `/etc/ntfy-send/.env` (`0600`, never
@@ -33,6 +41,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `docs/SSH.md`; README rewritten to the docker-watchdog template.
 - `tests/run.sh` with a mock `curl` (no network needed) and
   `.github/workflows/ci.yml` (ShellCheck, `bash -n`, tests).
+- `.github/workflows/release.yml`: pushing a tag `v*` (matching
+  `VERSION`) runs the checks and tests, builds
+  `ntfy-send-<version>.tar.gz` + `SHA256SUMS` and publishes the
+  GitHub Release; see `docs/RELEASING.md`.
 
 ### Changed
 
@@ -55,13 +67,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `PAM_TYPE` values exit 0.
 - Canonical paths moved from `/usr/bin` to `/opt/ntfy-send` plus
   symlinks in `/usr/local/bin` (see `docs/INSTALL.md`); the old
-  `/usr/bin` locations are documented as legacy and are not touched
-  by the installer.
+  `/usr/bin` locations are legacy and are migrated by
+  `migrate.sh`, not touched by `install.sh`.
 - `ntfy-send --version` now resolves the symlink to the real script,
   so the installed command reports the real version instead of
   `dev`.
-- `tests/install.sh` covers install/update/uninstall against
-  temporary paths; `docs/INSTALL.md` and `docs/SSH.md` document the
+- `tests/install.sh` covers install/update/uninstall and
+  `tests/migrate.sh` covers migration from a legacy-install fixture,
+  both against temporary paths; `docs/INSTALL.md` and `docs/SSH.md`
+  document the
   new behaviour. Failed logins are deliberately NOT reported from
   the PAM hook (see `docs/SSH.md` for the reasoning).
 - `.env.example` is now commented and contains placeholders only.

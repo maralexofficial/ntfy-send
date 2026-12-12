@@ -43,8 +43,9 @@ ntfy-send alerts "Disk full" "Only 2 GB left on /" --prio=high --tags=warning,di
 - SSH login/logout notifications via a PAM hook
   (`ssh-login-notify.sh`), with session duration, root-login urgency
   and a new-IP warning.
-- Installer, updater and uninstaller (`install.sh`, `update.sh`,
-  `uninstall.sh`): canonical install under `/opt/ntfy-send` with
+- Installer, migrator, updater and uninstaller (`install.sh`,
+  `migrate.sh`, `update.sh`, `uninstall.sh`): canonical install
+  under `/opt/ntfy-send` with
   symlinks in `/usr/local/bin`, version checks, backups and
   configuration preservation.
 - Configuration parsed as data, never executed as shell code.
@@ -81,7 +82,10 @@ sudo ./install.sh
 them into `/usr/local/bin/`, creates `/etc/ntfy-send/.env` from
 `.env.example` only when it does not exist yet, and verifies the
 install with `--version` and `--dry-run`. Re-running it over an
-existing install is refused — use `update.sh` for updates.
+existing install is refused — use `update.sh` for updates. An
+existing legacy manual install (`/usr/bin/ntfy-send`) is moved to
+the canonical layout with `migrate.sh` instead — see
+[Migrating an existing installation](docs/INSTALL.md#migrating-an-existing-installation).
 
 ### Configure and test
 
@@ -106,14 +110,14 @@ curl -fsSL https://raw.githubusercontent.com/maralexofficial/ntfy-send/main/upda
 `update.sh` shows old → new version, does nothing when already up to
 date, refuses downgrades unless `--allow-downgrade` is given, backs
 up the old files under `/opt/ntfy-send/backup/<timestamp>/` and
-preserves `.env`. See [Installation, update and
+preserves `.env`. See [Installation, migration, update and
 uninstallation](docs/INSTALL.md).
 
 ## Canonical paths
 
 | Purpose | Canonical path |
 |---|---|
-| Program files | `/opt/ntfy-send/` (`ntfy-send.sh`, `ssh-login-notify.sh`, `install.sh`, `update.sh`, `uninstall.sh`, `VERSION`) |
+| Program files | `/opt/ntfy-send/` (`ntfy-send.sh`, `ssh-login-notify.sh`, `install.sh`, `migrate.sh`, `update.sh`, `uninstall.sh`, `VERSION`) |
 | `ntfy-send` command | `/usr/local/bin/ntfy-send` (symlink) |
 | `ssh-login-notify` command | `/usr/local/bin/ssh-login-notify` (symlink) |
 | Configuration (contains the token) | `/etc/ntfy-send/.env` |
@@ -123,10 +127,10 @@ uninstallation](docs/INSTALL.md).
 | PAM hook | `/etc/pam.d/sshd` (one `pam_exec.so` line, see below) |
 
 Older manual installs used `/usr/bin/ntfy-send` and
-`/usr/bin/ssh-login-notify`. The installer does not touch them;
-`/usr/local/bin` comes first in the default `PATH`, so the new
-install wins. Remove the `/usr/bin` files once the new install is
-verified.
+`/usr/bin/ssh-login-notify`. Move them to the canonical layout with
+`migrate.sh` (backup, preserved `.env`, PAM line rewritten, old
+files moved into the backup) — see
+[Migrating an existing installation](docs/INSTALL.md#migrating-an-existing-installation).
 
 ## Configuration
 
@@ -252,32 +256,37 @@ sudo /opt/ntfy-send/uninstall.sh --purge --yes
 ```
 
 Then remove the `pam_exec.so` line from `/etc/pam.d/sshd` again.
-See [Installation, update and uninstallation](docs/INSTALL.md).
+See [Installation, migration, update and uninstallation](docs/INSTALL.md).
 
 ## Development and releases
 
 Run the checks:
 
 ```bash
-bash -n ntfy-send.sh ssh-login-notify.sh install.sh update.sh uninstall.sh
-shellcheck ntfy-send.sh ssh-login-notify.sh install.sh update.sh uninstall.sh tests/run.sh tests/install.sh
-./tests/run.sh
-./tests/install.sh
+bash -n ntfy-send.sh ssh-login-notify.sh install.sh migrate.sh update.sh uninstall.sh tests/run.sh tests/install.sh tests/migrate.sh
+shellcheck ntfy-send.sh ssh-login-notify.sh install.sh migrate.sh update.sh uninstall.sh tests/run.sh tests/install.sh tests/migrate.sh
+bash tests/run.sh
+bash tests/install.sh
+bash tests/migrate.sh
 ```
 
 `tests/run.sh` uses a mock `curl` placed earlier in `PATH`, so it
 needs no network and no real ntfy server. `tests/install.sh` runs
 the installer, updater and uninstaller against temporary paths
-(never the real `/opt` or `/usr/local/bin`). CI runs the same checks
-on every push (`.github/workflows/ci.yml`).
+(never the real `/opt` or `/usr/local/bin`), and `tests/migrate.sh`
+runs the migration against a legacy-install fixture in a temporary
+root. CI runs the same checks on every push
+(`.github/workflows/ci.yml`).
 
-Releases are tag-driven: `VERSION` currently holds the proposal
-`1.0.0`, and no tag or release has been created. See
-[CHANGELOG.md](CHANGELOG.md).
+Releases are tag-driven: pushing a tag `v*` (matching `VERSION`)
+triggers the Release workflow, which runs the checks and tests,
+builds `ntfy-send-<version>.tar.gz` + `SHA256SUMS` and publishes
+the GitHub Release. See [docs/RELEASING.md](docs/RELEASING.md)
+and [CHANGELOG.md](CHANGELOG.md).
 
 ## Documentation
 
-- [Installation, update and uninstallation](docs/INSTALL.md)
+- [Installation, migration, update and uninstallation](docs/INSTALL.md)
 - [Configuration reference](docs/CONFIGURATION.md)
 - [Usage and CLI reference](docs/USAGE.md)
 - [Security](docs/SECURITY.md)
