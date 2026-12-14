@@ -18,6 +18,8 @@ artifacts and publishes the GitHub Release.
    bash tests/run.sh
    bash tests/install.sh
    bash tests/migrate.sh
+   bash tests/channel.sh
+   python3 scripts/guard.py .
    ```
 4. Commit and push the version bump to `main`.
 5. Create the tag and push it:
@@ -45,3 +47,8 @@ artifacts and publishes the GitHub Release.
   changed workflow file manually via the GitHub web UI, like `ci.yml`.
 - The `v1.0.0` release was created manually (before this workflow
   existed); the workflow applies from the next tag onwards.
+- Production installs and updates default to the latest stable
+  release and verify the tarball against `SHA256SUMS`; a release
+  without both assets is refused by the installer (fail-closed).
+  The `v1.0.0` tarball predates `migrate.sh` and the channel logic,
+  so the next release is what ships them in the verified payload.

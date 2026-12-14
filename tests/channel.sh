@@ -1,0 +1,299 @@
+#!/bin/bash
+#
+# tests/channel.sh - test the release-channel source selection of
+# install.sh, update.sh and migrate.sh.
+#
+# Hermetic: a mock curl earlier in PATH serves fixture GitHub API
+# responses, release tarballs and SHA256SUMS files from a temp
+# directory. No network is used and nothing outside the temp roots
+# is touched. The scripts under test run piped (bash -s -- < script)
+# so the online download path is exercised, not the clone path.
+# Run from the repository root: bash tests/channel.sh
+#
+# Exit code 0 means all tests passed.
+
+set -u
+cd "$(dirname "$0")/.." || exit 1
+
+PASS=0
+FAIL=0
+FAILED_TESTS=()
+
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+
+unset NTFY_SEND_CHANNEL NTFY_SEND_VERSION NTFY_SEND_REF NTFY_SEND_REPO \
+  NTFY_SEND_SOURCE_DIR NTFY_SEND_ROOT
+export NTFY_SEND_TEST_INSTALL=true
+export FIXTURES="$TMP/fixtures"
+export MOCK_CURL_LOG="$TMP/curl.log"
+mkdir -p "$FIXTURES" "$TMP/bin"
+: > "$MOCK_CURL_LOG"
+
+ok() { PASS=$((PASS + 1)); echo "PASS: $1"; }
+not_ok() { FAIL=$((FAIL + 1)); FAILED_TESTS+=("$1"); echo "FAIL: $1" >&2; }
+assert_eq() {
+  if [[ "$2" == "$3" ]]; then ok "$1"; else not_ok "$1 (expected: [$2], got: [$3])"; fi
+}
+assert_contains() {
+  if [[ "$3" == *"$2"* ]]; then ok "$1"; else not_ok "$1 (missing: [$2] in [$3])"; fi
+}
+assert_not_contains() {
+  if [[ "$3" != *"$2"* ]]; then ok "$1"; else not_ok "$1 (unexpected: [$2] in [$3])"; fi
+}
+assert_file() {
+  if [[ -f "$2" ]]; then ok "$1"; else not_ok "$1 (missing file: $2)"; fi
+}
+assert_no_file() {
+  if [[ ! -e "$2" ]]; then ok "$1"; else not_ok "$1 (unexpected file: $2)"; fi
+}
+assert_exit_nonzero() {
+  if [[ "$2" -ne 0 ]]; then ok "$1"; else not_ok "$1 (exit was 0)"; fi
+}
+
+# --- Fixtures ---------------------------------------------------------------
+# Payload trees: this checkout with a fixture VERSION.
+make_payload() { # make_payload <version> <dir>
+  mkdir -p "$2"
+  cp -a ntfy-send.sh ssh-login-notify.sh install.sh update.sh \
+    uninstall.sh migrate.sh .env.example README.md LICENSE \
+    CHANGELOG.md "$2/"
+  printf '%s\n' "$1" > "$2/VERSION"
+}
+# Release tarball: files at the archive root (release workflow layout).
+make_release() { # make_release <version>
+  local src="$TMP/payload-$1"
+  make_payload "$1" "$src"
+  (cd "$src" && tar -czf "$FIXTURES/ntfy-send-$1.tar.gz" .)
+  (cd "$FIXTURES" && sha256sum "ntfy-send-$1.tar.gz" > "SHA256SUMS-v$1")
+}
+make_release_json() { # make_release_json <version> <file> [noassets]
+  local ver="$1" file="$2" assets="${3:-assets}"
+  {
+    printf '{\n  "tag_name": "v%s",\n  "name": "v%s",\n  "assets": [' "$ver" "$ver"
+    if [[ "$assets" == "assets" ]]; then
+      printf '\n    {\n      "name": "ntfy-send-%s.tar.gz",\n' "$ver"
+      printf '      "browser_download_url": "https://github.com/maralexofficial/ntfy-send/releases/download/v%s/ntfy-send-%s.tar.gz"\n    },\n' "$ver" "$ver"
+      printf '    {\n      "name": "SHA256SUMS",\n'
+      printf '      "browser_download_url": "https://github.com/maralexofficial/ntfy-send/releases/download/v%s/SHA256SUMS"\n    }\n  ' "$ver"
+    fi
+    printf ']\n}\n'
+  } > "$file"
+}
+make_release 1.1.0
+make_release 1.0.0
+make_release_json 1.1.0 "$FIXTURES/release-latest.json"
+make_release_json 1.1.0 "$FIXTURES/release-v1.1.0.json"
+make_release_json 1.0.0 "$FIXTURES/release-v1.0.0.json"
+make_release_json 1.1.0 "$FIXTURES/release-noassets.json" noassets
+# Dev / ref archives: GitHub archive layout with a prefix directory.
+make_archive() { # make_archive <version> <prefix> <file>
+  local src="$TMP/archive-$2"
+  make_payload "$1" "$src/$2"
+  (cd "$src" && tar -czf "$3" "$2")
+}
+make_archive 1.2.0 ntfy-send-main "$FIXTURES/dev.tar.gz"
+make_archive 1.0.0 ntfy-send-legacyref "$FIXTURES/ref.tar.gz"
+
+# --- Mock curl ----------------------------------------------------------------
+cat > "$TMP/bin/curl" <<'MOCK'
+#!/bin/bash
+out="" url=""
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    -o) out="$2"; shift 2 ;;
+    -H) shift 2 ;;
+    --*) shift ;;
+    *) url="$1"; shift ;;
+  esac
+done
+printf '%s\n' "$url" >> "$MOCK_CURL_LOG"
+case "$url" in
+  *api.github.com/repos/*/releases/latest)
+    [[ "${MOCK_API_FAIL:-}" == "1" ]] && exit 22
+    cp "${MOCK_LATEST_JSON:-$FIXTURES/release-latest.json}" "$out" ;;
+  *api.github.com/repos/*/releases/tags/*)
+    tag="${url##*/}"
+    [[ -f "$FIXTURES/release-$tag.json" ]] || exit 22
+    cp "$FIXTURES/release-$tag.json" "$out" ;;
+  *releases/download/*/ntfy-send-*.tar.gz)
+    cp "$FIXTURES/${url##*/}" "$out" ;;
+  *releases/download/*/SHA256SUMS)
+    rest="${url%/SHA256SUMS}"; tag="${rest##*/}"
+    if [[ "${MOCK_SUMS_CORRUPT:-}" == "1" ]]; then
+      printf '%064d  ntfy-send-%s.tar.gz\n' 0 "${tag#v}" > "$out"
+    else
+      cp "$FIXTURES/SHA256SUMS-$tag" "$out"
+    fi ;;
+  *archive/main.tar.gz)
+    cp "$FIXTURES/dev.tar.gz" "$out" ;;
+  *archive/*.tar.gz)
+    cp "$FIXTURES/ref.tar.gz" "$out" ;;
+  *)
+    echo "mock curl: unexpected URL: $url" >&2; exit 22 ;;
+esac
+MOCK
+chmod +x "$TMP/bin/curl"
+export PATH="$TMP/bin:$PATH"
+
+installed_version() { tr -d '[:space:]' < "$1/opt/ntfy-send/VERSION" 2>/dev/null || echo MISSING; }
+
+# --- 1. Default install: latest stable release, verified ---------------------
+R="$TMP/root-default"; : > "$MOCK_CURL_LOG"
+OUT="$(NTFY_SEND_ROOT="$R" bash -s -- < install.sh 2>&1)"; EXIT=$?
+assert_eq "default install: exit 0" "0" "$EXIT"
+assert_eq "default install: latest stable 1.1.0" "1.1.0" "$(installed_version "$R")"
+assert_contains "default install: checksum verified" "SHA-256 checksum verified" "$OUT"
+assert_contains "default install: API latest queried" "releases/latest" "$(cat "$MOCK_CURL_LOG")"
+assert_not_contains "default install: no main archive" "archive/main" "$(cat "$MOCK_CURL_LOG")"
+
+# --- 2. Pinned install ---------------------------------------------------------
+R="$TMP/root-pin"; : > "$MOCK_CURL_LOG"
+OUT="$(NTFY_SEND_ROOT="$R" bash -s -- --version v1.0.0 < install.sh 2>&1)"; EXIT=$?
+assert_eq "pin install: exit 0" "0" "$EXIT"
+assert_eq "pin install: version 1.0.0" "1.0.0" "$(installed_version "$R")"
+assert_contains "pin install: API tag queried" "releases/tags/v1.0.0" "$(cat "$MOCK_CURL_LOG")"
+
+# --- 3. Dev channel --------------------------------------------------------------
+R="$TMP/root-dev"; : > "$MOCK_CURL_LOG"
+OUT="$(NTFY_SEND_ROOT="$R" bash -s -- --channel dev < install.sh 2>&1)"; EXIT=$?
+assert_eq "dev install: exit 0" "0" "$EXIT"
+assert_eq "dev install: main payload 1.2.0" "1.2.0" "$(installed_version "$R")"
+assert_contains "dev install: unverified warning" "unverified" "$OUT"
+assert_not_contains "dev install: no API call" "api.github.com" "$(cat "$MOCK_CURL_LOG")"
+
+# --- 4. Fail closed: no stable release -------------------------------------------
+R="$TMP/root-norelease"
+OUT="$(MOCK_API_FAIL=1 NTFY_SEND_ROOT="$R" bash -s -- < install.sh 2>&1)"; EXIT=$?
+assert_exit_nonzero "no release: exit non-zero" "$EXIT"
+assert_contains "no release: fail-closed message" "Refusing to fall back to main" "$OUT"
+assert_no_file "no release: nothing installed" "$R/opt/ntfy-send/.ntfy-send-install"
+
+# --- 5. Fail closed: checksum mismatch ---------------------------------------------
+R="$TMP/root-badsum"
+OUT="$(MOCK_SUMS_CORRUPT=1 NTFY_SEND_ROOT="$R" bash -s -- < install.sh 2>&1)"; EXIT=$?
+assert_exit_nonzero "checksum mismatch: exit non-zero" "$EXIT"
+assert_contains "checksum mismatch: message" "Checksum mismatch" "$OUT"
+assert_no_file "checksum mismatch: nothing installed" "$R/opt/ntfy-send/.ntfy-send-install"
+
+# --- 6. Fail closed: release without assets ------------------------------------------
+R="$TMP/root-noassets"
+OUT="$(MOCK_LATEST_JSON="$FIXTURES/release-noassets.json" NTFY_SEND_ROOT="$R" bash -s -- < install.sh 2>&1)"; EXIT=$?
+assert_exit_nonzero "missing assets: exit non-zero" "$EXIT"
+assert_contains "missing assets: message" "does not provide both" "$OUT"
+assert_no_file "missing assets: nothing installed" "$R/opt/ntfy-send/.ntfy-send-install"
+
+# --- 7. Fail closed: pinned release does not exist -------------------------------------
+R="$TMP/root-badpin"
+OUT="$(NTFY_SEND_ROOT="$R" bash -s -- --version v9.9.9 < install.sh 2>&1)"; EXIT=$?
+assert_exit_nonzero "unknown pin: exit non-zero" "$EXIT"
+assert_contains "unknown pin: message" "Release v9.9.9 was not found" "$OUT"
+assert_no_file "unknown pin: nothing installed" "$R/opt/ntfy-send/.ntfy-send-install"
+
+# --- 8. Invalid selections are rejected before any change --------------------------------
+R="$TMP/root-invalid"
+OUT="$(NTFY_SEND_ROOT="$R" bash -s -- --channel dev --version v1.0.0 < install.sh 2>&1)"; EXIT=$?
+assert_exit_nonzero "conflict dev+pin: exit non-zero" "$EXIT"
+assert_contains "conflict dev+pin: message" "cannot be combined" "$OUT"
+OUT="$(NTFY_SEND_ROOT="$R" bash -s -- --channel beta < install.sh 2>&1)"; EXIT=$?
+assert_exit_nonzero "invalid channel: exit non-zero" "$EXIT"
+assert_contains "invalid channel: message" "Invalid channel" "$OUT"
+OUT="$(NTFY_SEND_ROOT="$R" bash -s -- --version 1.0.0 < install.sh 2>&1)"; EXIT=$?
+assert_exit_nonzero "invalid version: exit non-zero" "$EXIT"
+assert_contains "invalid version: message" "Invalid version" "$OUT"
+OUT="$(NTFY_SEND_REPO=noslash NTFY_SEND_ROOT="$R" bash -s -- < install.sh 2>&1)"; EXIT=$?
+assert_exit_nonzero "invalid repo slug: exit non-zero" "$EXIT"
+assert_no_file "invalid selections: nothing installed" "$R/opt/ntfy-send/.ntfy-send-install"
+
+# --- 9. Environment overrides ---------------------------------------------------------------
+R="$TMP/root-envpin"
+OUT="$(NTFY_SEND_VERSION=v1.0.0 NTFY_SEND_ROOT="$R" bash -s -- < install.sh 2>&1)"; EXIT=$?
+assert_eq "env pin: exit 0" "0" "$EXIT"
+assert_eq "env pin: version 1.0.0" "1.0.0" "$(installed_version "$R")"
+R="$TMP/root-envdev"
+OUT="$(NTFY_SEND_CHANNEL=dev NTFY_SEND_ROOT="$R" bash -s -- < install.sh 2>&1)"; EXIT=$?
+assert_eq "env dev: exit 0" "0" "$EXIT"
+assert_eq "env dev: main payload 1.2.0" "1.2.0" "$(installed_version "$R")"
+R="$TMP/root-envconflict"
+OUT="$(NTFY_SEND_CHANNEL=dev NTFY_SEND_ROOT="$R" bash -s -- --version v1.0.0 < install.sh 2>&1)"; EXIT=$?
+assert_exit_nonzero "env dev + pin arg: exit non-zero" "$EXIT"
+
+# --- 10. Legacy NTFY_SEND_REF override ---------------------------------------------------------
+R="$TMP/root-ref"; : > "$MOCK_CURL_LOG"
+OUT="$(NTFY_SEND_REF=legacyref NTFY_SEND_ROOT="$R" bash -s -- < install.sh 2>&1)"; EXIT=$?
+assert_eq "ref override: exit 0" "0" "$EXIT"
+assert_eq "ref override: ref payload 1.0.0" "1.0.0" "$(installed_version "$R")"
+assert_contains "ref override: legacy warning" "legacy expert override" "$OUT"
+assert_contains "ref override: archive URL" "archive/legacyref.tar.gz" "$(cat "$MOCK_CURL_LOG")"
+
+# --- 11. Update: no-op, pinned rollback, update back, downgrade guard ----------------------------
+R="$TMP/root-update"
+OUT="$(NTFY_SEND_ROOT="$R" bash -s -- < install.sh 2>&1)"; EXIT=$?
+assert_eq "update setup install: exit 0" "0" "$EXIT"
+printf '%s\n' 'TOKEN=tk_kept_token' 'SERVER=http://127.0.0.1:9' 'DEFAULT_TOPIC=kept-topic' \
+  > "$R/etc/ntfy-send/.env"
+chmod 0600 "$R/etc/ntfy-send/.env"
+OUT="$(NTFY_SEND_ROOT="$R" bash -s -- < update.sh 2>&1)"; EXIT=$?
+assert_eq "update no-op: exit 0" "0" "$EXIT"
+assert_contains "update no-op: message" "already up to date" "$OUT"
+OUT="$(NTFY_SEND_ROOT="$R" bash -s -- --version v1.0.0 < update.sh 2>&1)"; EXIT=$?
+assert_eq "pinned rollback: exit 0" "0" "$EXIT"
+assert_eq "pinned rollback: version 1.0.0" "1.0.0" "$(installed_version "$R")"
+assert_contains "pinned rollback: message" "Explicit rollback" "$OUT"
+assert_contains "pinned rollback: .env preserved" "tk_kept_token" "$(cat "$R/etc/ntfy-send/.env")"
+if [[ -d "$R/opt/ntfy-send/backup" ]]; then ok "pinned rollback: backup created"; else not_ok "pinned rollback: backup created"; fi
+OUT="$(NTFY_SEND_ROOT="$R" bash -s -- < update.sh 2>&1)"; EXIT=$?
+assert_eq "update back to latest: exit 0" "0" "$EXIT"
+assert_eq "update back to latest: version 1.1.0" "1.1.0" "$(installed_version "$R")"
+OUT="$(NTFY_SEND_ROOT="$R" bash -s -- legacyref < update.sh 2>&1)"; EXIT=$?
+assert_exit_nonzero "ref downgrade without pin: exit non-zero" "$EXIT"
+assert_contains "ref downgrade without pin: message" "Refusing downgrade" "$OUT"
+assert_eq "ref downgrade refused: version unchanged" "1.1.0" "$(installed_version "$R")"
+OUT="$(NTFY_SEND_ROOT="$R" bash -s -- --allow-downgrade legacyref < update.sh 2>&1)"; EXIT=$?
+assert_eq "ref downgrade allowed: exit 0" "0" "$EXIT"
+assert_eq "ref downgrade allowed: version 1.0.0" "1.0.0" "$(installed_version "$R")"
+
+# --- 12. Migrate online with the stable default --------------------------------------------------
+make_legacy_root() { # make_legacy_root <root>
+  mkdir -p "$1/usr/bin" "$1/etc/ntfy-send" "$1/etc/pam.d"
+  cp -a ntfy-send.sh "$1/usr/bin/ntfy-send"
+  cp -a ssh-login-notify.sh "$1/usr/bin/ssh-login-notify"
+  printf '%s\n' 'TOKEN=tk_legacy_token' 'SERVER=http://127.0.0.1:9' 'DEFAULT_TOPIC=legacy-topic' \
+    > "$1/etc/ntfy-send/.env"
+  chmod 0600 "$1/etc/ntfy-send/.env"
+  printf '%s\n' '# foreign line' 'session optional pam_exec.so /usr/bin/ssh-login-notify' \
+    > "$1/etc/pam.d/sshd"
+}
+R="$TMP/root-migrate"; make_legacy_root "$R"; : > "$MOCK_CURL_LOG"
+OUT="$(NTFY_SEND_ROOT="$R" bash -s -- --yes < migrate.sh 2>&1)"; EXIT=$?
+assert_eq "migrate stable: exit 0" "0" "$EXIT"
+assert_eq "migrate stable: version 1.1.0" "1.1.0" "$(installed_version "$R")"
+assert_contains "migrate stable: PAM rewritten" "/usr/local/bin/ssh-login-notify" "$(cat "$R/etc/pam.d/sshd")"
+assert_contains "migrate stable: .env preserved" "tk_legacy_token" "$(cat "$R/etc/ntfy-send/.env")"
+assert_no_file "migrate stable: old file moved" "$R/usr/bin/ntfy-send"
+
+# --- 13. Migrate fail-closed leaves the legacy install untouched -----------------------------------
+R="$TMP/root-migrate-fail"; make_legacy_root "$R"
+OUT="$(MOCK_API_FAIL=1 NTFY_SEND_ROOT="$R" bash -s -- --yes < migrate.sh 2>&1)"; EXIT=$?
+assert_exit_nonzero "migrate no release: exit non-zero" "$EXIT"
+assert_contains "migrate no release: fail-closed message" "Refusing to fall back to main" "$OUT"
+assert_file "migrate no release: old file untouched" "$R/usr/bin/ntfy-send"
+assert_contains "migrate no release: PAM untouched" "/usr/bin/ssh-login-notify" "$(cat "$R/etc/pam.d/sshd")"
+assert_no_file "migrate no release: no canonical marker" "$R/opt/ntfy-send/.ntfy-send-install"
+
+# --- 14. Clone mode ignores the channel selection -----------------------------------------------------
+R="$TMP/root-clone"; : > "$MOCK_CURL_LOG"
+OUT="$(NTFY_SEND_ROOT="$R" bash install.sh --channel dev </dev/null 2>&1)"; EXIT=$?
+assert_eq "clone install: exit 0" "0" "$EXIT"
+assert_eq "clone install: clone version" "$(tr -d '[:space:]' < VERSION)" "$(installed_version "$R")"
+assert_contains "clone install: selection ignored note" "is ignored" "$OUT"
+assert_eq "clone install: no download" "" "$(cat "$MOCK_CURL_LOG")"
+
+# --- Summary --------------------------------------------------------------------------------------------
+echo
+echo "Tests: $PASS passed, $FAIL failed."
+if [[ "$FAIL" -gt 0 ]]; then
+  echo "Failed: ${FAILED_TESTS[*]}" >&2
+  exit 1
+fi
+exit 0

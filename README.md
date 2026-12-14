@@ -70,12 +70,21 @@ ntfy-send alerts "Disk full" "Only 2 GB left on /" --prio=high --tags=warning,di
 curl -fsSL https://raw.githubusercontent.com/maralexofficial/ntfy-send/main/install.sh | sudo bash
 ```
 
+The script itself is fetched from `main`, but the installed payload
+defaults to the **latest stable GitHub Release**, SHA-256 verified
+against the release `SHA256SUMS`. Pin a release with
+`sudo bash -s -- --version v1.0.0`, or follow the development state
+on `main` (unverified, not for production) with
+`sudo bash -s -- --channel dev`. When no stable release exists the
+installer fails closed instead of silently falling back to `main`.
+See [Installation](docs/INSTALL.md).
+
 ### Option B: from a git clone
 
 ```bash
 git clone https://github.com/maralexofficial/ntfy-send.git
 cd ntfy-send
-sudo ./install.sh
+sudo bash install.sh
 ```
 
 `install.sh` copies the program files to `/opt/ntfy-send/`, links
@@ -107,10 +116,13 @@ To update an installed host later:
 curl -fsSL https://raw.githubusercontent.com/maralexofficial/ntfy-send/main/update.sh | sudo bash
 ```
 
-`update.sh` shows old → new version, does nothing when already up to
-date, refuses downgrades unless `--allow-downgrade` is given, backs
-up the old files under `/opt/ntfy-send/backup/<timestamp>/` and
-preserves `.env`. See [Installation, migration, update and
+`update.sh` updates to the latest stable release by default
+(SHA-256 verified; `--version vX.Y.Z` pins a release and doubles as
+the explicit rollback, `--channel dev` follows `main` unverified).
+It shows old → new version, does nothing when already up to date,
+refuses unpinned downgrades unless `--allow-downgrade` is given,
+backs up the old files under `/opt/ntfy-send/backup/<timestamp>/`
+and preserves `.env`. See [Installation, migration, update and
 uninstallation](docs/INSTALL.md).
 
 ## Canonical paths
@@ -263,11 +275,13 @@ See [Installation, migration, update and uninstallation](docs/INSTALL.md).
 Run the checks:
 
 ```bash
-bash -n ntfy-send.sh ssh-login-notify.sh install.sh migrate.sh update.sh uninstall.sh tests/run.sh tests/install.sh tests/migrate.sh
-shellcheck ntfy-send.sh ssh-login-notify.sh install.sh migrate.sh update.sh uninstall.sh tests/run.sh tests/install.sh tests/migrate.sh
+bash -n ntfy-send.sh ssh-login-notify.sh install.sh migrate.sh update.sh uninstall.sh tests/run.sh tests/install.sh tests/migrate.sh tests/channel.sh
+shellcheck ntfy-send.sh ssh-login-notify.sh install.sh migrate.sh update.sh uninstall.sh tests/run.sh tests/install.sh tests/migrate.sh tests/channel.sh
 bash tests/run.sh
 bash tests/install.sh
 bash tests/migrate.sh
+bash tests/channel.sh
+python3 scripts/guard.py .
 ```
 
 `tests/run.sh` uses a mock `curl` placed earlier in `PATH`, so it
@@ -275,7 +289,9 @@ needs no network and no real ntfy server. `tests/install.sh` runs
 the installer, updater and uninstaller against temporary paths
 (never the real `/opt` or `/usr/local/bin`), and `tests/migrate.sh`
 runs the migration against a legacy-install fixture in a temporary
-root. CI runs the same checks on every push
+root, and `tests/channel.sh` exercises the stable/dev/pin download
+selection against a mock GitHub API (no network). CI runs the same
+checks on every push
 (`.github/workflows/ci.yml`).
 
 Releases are tag-driven: pushing a tag `v*` (matching `VERSION`)

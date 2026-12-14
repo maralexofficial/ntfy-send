@@ -4,7 +4,7 @@
 #
 # No network and no real ntfy server is needed: a mock `curl` placed
 # earlier in PATH captures the URL, headers and body instead of
-# sending anything. Run from the repository root: ./tests/run.sh
+# sending anything. Run from the repository root: bash tests/run.sh
 #
 # Exit code 0 means all tests passed.
 

@@ -5,7 +5,29 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- Development-vs.-production standard: the online download in
+  `install.sh`, `update.sh` and `migrate.sh` now defaults to the
+  latest stable GitHub Release, SHA-256 verified against the
+  release `SHA256SUMS` asset, instead of the `main` branch.
+  `--version vX.Y.Z` pins a release (in `update.sh` also the
+  explicit rollback, allowed without `--allow-downgrade`),
+  `--channel dev` follows `main` unverified, and
+  `NTFY_SEND_CHANNEL` / `NTFY_SEND_VERSION` / `NTFY_SEND_REPO` are
+  the environment equivalents. No stable release, missing assets
+  or a checksum mismatch fails closed with no silent `main`
+  fallback. `NTFY_SEND_REF` stays as a legacy unverified override.
+  Running from a git clone is unchanged (the clone is the source).
+  See `docs/INSTALL.md`.
+
 ### Added
+
+- `tests/channel.sh`: hermetic mock-GitHub tests for the channel
+  selection (stable latest, pin, dev, fail-closed cases, checksum
+  mismatch, env overrides, pinned rollback, migrate online).
+- Code-structure guard: `scripts/guard.py` + `guard.json`
+  (warn 300 / fail 500 lines for this small shell project).
 
 - `migrate.sh`: moves a legacy manual installation
   (`/usr/bin/ntfy-send`, `/usr/bin/ssh-login-notify`, legacy PAM

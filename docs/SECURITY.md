@@ -104,6 +104,6 @@ privileges on every SSH login and logout. It therefore:
 
 Review PAM hook changes carefully before deploying them: a broken PAM
 hook can lock out SSH access. Test with `PAM_TYPE=open_session
-PAM_USER=test PAM_RHOST=127.0.0.1 ./ssh-login-notify.sh` in a shell
+PAM_USER=test PAM_RHOST=127.0.0.1 bash ssh-login-notify.sh` in a shell
 first, and keep a second, already-open SSH session while editing
 `/etc/pam.d/sshd`.

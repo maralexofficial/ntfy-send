@@ -6,7 +6,7 @@
 # mktemp directory), never against the real /opt, /usr/local/bin or
 # /etc. No network is used: the installer runs from the git clone in
 # this repository, and updates run from copied source trees.
-# Run from the repository root: ./tests/install.sh
+# Run from the repository root: bash tests/install.sh
 #
 # Exit code 0 means all tests passed.
 
@@ -186,7 +186,7 @@ assert_no_file "uninstall --purge: install dir removed" "$INSTALL_DIR"
 assert_no_file "uninstall --purge: config dir removed" "$CONFIG_DIR"
 
 # --- 9. Uninstall when nothing is installed is a no-op -------------------
-OUT="$(bash install.sh </dev/null 2>&1 >/dev/null; bash "$INSTALL_DIR/uninstall.sh" --purge --yes </dev/null 2>&1; bash ./uninstall.sh </dev/null 2>&1)"
+OUT="$(bash install.sh </dev/null 2>&1 >/dev/null; bash "$INSTALL_DIR/uninstall.sh" --purge --yes </dev/null 2>&1; bash uninstall.sh </dev/null 2>&1)"
 EXIT=$?
 assert_eq "uninstall nothing installed: exit 0" "0" "$EXIT"
 assert_contains "uninstall nothing installed: message" "not installed" "$OUT"

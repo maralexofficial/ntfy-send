@@ -26,6 +26,39 @@ it. Upgrades preserve the configuration and the history (backups).
 > `ssh-login-notify.sh` also falls back to `/usr/bin/ntfy-send` when
 > `/usr/local/bin/ntfy-send` is missing.
 
+## Release channels: stable by default, dev only on request
+
+Development happens on `main`; production runs tagged releases. A
+push to `main` never changes an installed host by itself. The online
+download in `install.sh`, `update.sh` and `migrate.sh` therefore
+defaults to the **latest stable GitHub Release**, verified against
+the release `SHA256SUMS` asset before anything is installed:
+
+| Selection | Payload | Verified |
+|---|---|---|
+| *(default)* | Latest stable GitHub Release | SHA-256 against `SHA256SUMS` |
+| `--version vX.Y.Z` | Exactly that stable release (pin; in `update.sh` also the explicit rollback) | SHA-256 against `SHA256SUMS` |
+| `--channel dev` | `main` branch archive | No — development state, not for production |
+| `NTFY_SEND_REF=<ref>` (or positional `ref` in `update.sh`/`migrate.sh`) | That git ref archive | No — legacy expert override, overrides the channel selection |
+
+Environment equivalents: `NTFY_SEND_CHANNEL=stable|dev`,
+`NTFY_SEND_VERSION=vX.Y.Z`, and `NTFY_SEND_REPO=owner/repo` for a
+fork. `--version` cannot be combined with `--channel dev`, and
+invalid channel/version values are rejected before anything changes.
+
+**Fail-closed:** when no stable release exists, the release has no
+`ntfy-send-<version>.tar.gz` + `SHA256SUMS` assets, the checksum does
+not match, or the GitHub API is unreachable, the script aborts with a
+clear message and changes nothing. It never falls back to `main`
+silently — following `main` always needs the explicit
+`--channel dev`.
+
+Note the one-liner shape: the small script itself is fetched from
+`main` (so it knows the current channel logic), but the installed
+payload is the verified stable release. When a script runs from a
+git clone, the clone is the source and the channel selection is
+ignored (the script prints a note).
+
 ## Installation
 
 ### Option A: one-command install (recommended)
@@ -34,12 +67,19 @@ it. Upgrades preserve the configuration and the history (backups).
 curl -fsSL https://raw.githubusercontent.com/maralexofficial/ntfy-send/main/install.sh | sudo bash
 ```
 
-This downloads the repository tarball for `main`, installs the files
-and verifies the install (see below). To install a specific version,
-pin a tag or a full commit SHA:
+This installs the latest stable release (SHA-256 verified), installs
+the files and verifies the install (see below). To install a
+specific release, pin it:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/maralexofficial/ntfy-send/v1.0.0/install.sh | sudo bash
+curl -fsSL https://raw.githubusercontent.com/maralexofficial/ntfy-send/main/install.sh | sudo bash -s -- --version v1.0.0
+```
+
+To install the development state from `main` instead (unverified,
+not for production):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/maralexofficial/ntfy-send/main/install.sh | sudo bash -s -- --channel dev
 ```
 
 ### Option B: from a git clone
@@ -47,7 +87,7 @@ curl -fsSL https://raw.githubusercontent.com/maralexofficial/ntfy-send/v1.0.0/in
 ```bash
 git clone https://github.com/maralexofficial/ntfy-send.git
 cd ntfy-send
-sudo ./install.sh
+sudo bash install.sh
 ```
 
 The installer detects the checkout in its own directory and installs
@@ -94,7 +134,10 @@ paths stay separate: `install.sh` is for a fresh host, `migrate.sh`
 moves a legacy manual install to the canonical layout, and
 `update.sh` moves a canonical install to a newer version.
 
-Preview first (changes nothing), then migrate:
+Preview first (changes nothing), then migrate. The payload defaults
+to the latest stable release, SHA-256 verified; `--version vX.Y.Z`
+pins a release and `--channel dev` follows `main` unverified (see
+[Release channels](#release-channels-stable-by-default-dev-only-on-request)):
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/maralexofficial/ntfy-send/main/migrate.sh | sudo bash -s -- --dry-run
@@ -150,11 +193,16 @@ new version:
 curl -fsSL https://raw.githubusercontent.com/maralexofficial/ntfy-send/main/update.sh | sudo bash
 ```
 
+This updates to the latest stable release (SHA-256 verified). Pin a
+release with `--version vX.Y.Z`, or follow `main` unverified with
+`--channel dev` (see
+[Release channels](#release-channels-stable-by-default-dev-only-on-request)).
+
 Or from a clone (the clone is the update source):
 
 ```bash
 cd ntfy-send
-sudo ./update.sh
+sudo bash update.sh
 ```
 
 What `update.sh` does:
@@ -162,8 +210,9 @@ What `update.sh` does:
 1. Refuses when no installation exists (run `install.sh` first).
 2. Shows `installed version -> new version`; when already up to date
    it exits `0` and changes nothing.
-3. Refuses a downgrade unless `--allow-downgrade` is given
-   (`update.sh 1.0.0 --allow-downgrade`).
+3. Refuses a downgrade unless `--allow-downgrade` is given, or the
+   older release is pinned with `--version` (explicit rollback, see
+   below).
 4. Backs up the old program files and a copy of `.env` under
    `/opt/ntfy-send/backup/<timestamp>/`.
 5. Replaces the program files, preserves `.env`, re-creates the
@@ -172,8 +221,23 @@ What `update.sh` does:
    the backup location; restore it manually if needed. It never
    deletes anything on failure.
 
-To update to a specific ref: `sudo ./update.sh v1.0.0` or
-`NTFY_SEND_REF=v1.0.0` for the piped form.
+### Rollback to an older release
+
+Pinning an older stable release is the explicit rollback path — it
+is allowed without `--allow-downgrade`, and the backup and
+verification steps still run:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/maralexofficial/ntfy-send/main/update.sh | sudo bash -s -- --version v1.0.0
+```
+
+A downgrade that is *not* pinned this way (dev channel, legacy ref,
+clone) is still refused unless `--allow-downgrade` is given.
+
+The legacy positional ref still works for experts
+(`sudo bash update.sh <ref> --allow-downgrade`, or
+`NTFY_SEND_REF=<ref>` in the piped form), but it downloads that git
+ref unverified; prefer `--version`.
 
 ## Uninstallation
 
@@ -224,7 +288,10 @@ system paths. They are not part of a normal install:
 | `NTFY_SEND_INSTALL_DIR`, `NTFY_SEND_BIN_DIR`, `NTFY_SEND_CONFIG_DIR` | Override a single path (win over `NTFY_SEND_ROOT`). |
 | `NTFY_SEND_TEST_INSTALL=true` | Skips the root check and the standard-path checks. |
 | `NTFY_SEND_SOURCE_DIR` | Use this directory as the install/update source instead of the clone/download detection. |
-| `NTFY_SEND_REF` | Git ref for the online download (default `main`). |
+| `NTFY_SEND_CHANNEL` | Online source channel: `stable` (default, latest stable release, SHA-256 verified) or `dev` (`main`, unverified). Same as `--channel`. |
+| `NTFY_SEND_VERSION` | Pin a stable release `vX.Y.Z` for the online download. Same as `--version`. |
+| `NTFY_SEND_REPO` | GitHub repository slug `owner/repo` for the online download (default `maralexofficial/ntfy-send`). |
+| `NTFY_SEND_REF` | Legacy expert override: git ref for the online download, unverified; overrides the channel selection. |
 | `NTFY_SEND_ALLOW_REINSTALL=true` | Let `install.sh` overwrite an existing install. |
 | `NTFY_SEND_ALLOW_DOWNGRADE=true` | Let `update.sh` downgrade (same as `--allow-downgrade`). |
 | `NTFY_SEND_OLD_BIN_DIR` | Legacy binary directory for `migrate.sh` (default `/usr/bin`, prefixed by `NTFY_SEND_ROOT`). |
@@ -235,5 +302,5 @@ system paths. They are not part of a normal install:
 Example (what the test suite does):
 
 ```bash
-NTFY_SEND_ROOT=/tmp/ntfy-test NTFY_SEND_TEST_INSTALL=true ./install.sh
+NTFY_SEND_ROOT=/tmp/ntfy-test NTFY_SEND_TEST_INSTALL=true bash install.sh
 ```

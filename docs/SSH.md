@@ -205,10 +205,10 @@ export NTFY_STATE_DIR=/tmp/test-state
 export NTFY_KNOWN_IPS_FILE=/tmp/test-known-ips
 
 PAM_TYPE=open_session PAM_USER=test PAM_RHOST=203.0.113.7 \
-  ./ssh-login-notify.sh
+  bash ssh-login-notify.sh
 sleep 1   # the notification runs in the background
 PAM_TYPE=close_session PAM_USER=test PAM_RHOST=203.0.113.7 \
-  ./ssh-login-notify.sh
+  bash ssh-login-notify.sh
 sleep 1
 # The logout message now ends with "Session lasted ...".
 ```
