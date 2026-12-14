@@ -30,7 +30,7 @@ jobs:
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
 
       - name: Check Bash syntax
-        run: bash -n ntfy-send.sh ssh-login-notify.sh install.sh update.sh uninstall.sh tests/run.sh tests/install.sh
+        run: bash -n ntfy-send.sh ssh-login-notify.sh install.sh migrate.sh update.sh uninstall.sh tests/run.sh tests/install.sh tests/migrate.sh tests/channel.sh
 
       - name: Run ShellCheck
         uses: ludeeus/action-shellcheck@2.0.0
@@ -39,17 +39,24 @@ jobs:
           ignore_paths: .git
 
       - name: Run tests (mock curl, no network)
-        run: ./tests/run.sh
+        run: bash tests/run.sh
 
       - name: Run installer tests (temporary paths, no network)
-        run: ./tests/install.sh
+        run: bash tests/install.sh
+
+      - name: Run migration tests (legacy-install fixture, temporary paths)
+        run: bash tests/migrate.sh
+
+      - name: Run channel tests (mock GitHub API, no network)
+        run: bash tests/channel.sh
 
       - name: Build artifacts
         run: |
           mkdir -p dist
           tar --owner=0 --group=0 -czf "dist/ntfy-send-${VERSION}.tar.gz" \
-            ntfy-send.sh ssh-login-notify.sh install.sh update.sh uninstall.sh \
-            README.md LICENSE CHANGELOG.md VERSION .env.example docs
+            ntfy-send.sh ssh-login-notify.sh install.sh migrate.sh update.sh uninstall.sh \
+            README.md LICENSE CHANGELOG.md VERSION .env.example docs \
+            guard.json scripts/guard.py
           cd dist
           sha256sum "ntfy-send-${VERSION}.tar.gz" > SHA256SUMS
           ls -l

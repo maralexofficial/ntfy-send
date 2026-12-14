@@ -14,7 +14,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Check Bash syntax
-        run: bash -n ntfy-send.sh ssh-login-notify.sh install.sh update.sh uninstall.sh tests/run.sh tests/install.sh
+        run: bash -n ntfy-send.sh ssh-login-notify.sh install.sh migrate.sh update.sh uninstall.sh tests/run.sh tests/install.sh tests/migrate.sh tests/channel.sh
 
       - name: Run ShellCheck
         uses: ludeeus/action-shellcheck@2.0.0
@@ -23,7 +23,13 @@ jobs:
           ignore_paths: .git
 
       - name: Run tests (mock curl, no network)
-        run: ./tests/run.sh
+        run: bash tests/run.sh
 
       - name: Run installer tests (temporary paths, no network)
-        run: ./tests/install.sh
+        run: bash tests/install.sh
+
+      - name: Run migration tests (legacy-install fixture, temporary paths)
+        run: bash tests/migrate.sh
+
+      - name: Run channel tests (mock GitHub API, no network)
+        run: bash tests/channel.sh
