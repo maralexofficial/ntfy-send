@@ -225,6 +225,10 @@ RUN_OUT="$(NTFY_ENV_FILE="$TMP/does-not-exist.env" bash ntfy-send.sh --help </de
 RUN_EXIT=$?
 assert_eq "--help without env: exit 0" "0" "$RUN_EXIT"
 assert_contains "--help without env: usage" "Usage:" "$RUN_OUT"
+RUN_OUT="$(NTFY_ENV_FILE="$TMP/does-not-exist.env" bash ntfy-send.sh -v </dev/null 2>"$TMP/stderr")"
+RUN_EXIT=$?
+assert_eq "-v without env: exit 0" "0" "$RUN_EXIT"
+assert_eq "-v without env: prints version" "ntfy-send $CURRENT_VERSION" "$RUN_OUT"
 
 # --- 14. New headers: click, delay, markdown, attach, icon, actions -------
 run_send alerts "Title" "msg" \

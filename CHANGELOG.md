@@ -5,6 +5,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Unreadable env file (e.g. a normal user hitting the root-only
+  `/etc/ntfy-send/.env`) now fails with a clear message naming the
+  file and the way out (`sudo`, or `NTFY_ENV_FILE` with an own env
+  file) instead of a raw Bash `Permission denied` line.
+- `-v` is now accepted as an alias for `--version` (and, like
+  `--version`/`--help`, needs no configuration).
+
 ## [1.1.0] - 2026-12-14
 
 ### Changed

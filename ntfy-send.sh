@@ -58,7 +58,7 @@ Options:
   --actions=VALUE  ntfy actions, e.g. "view, Open, https://example.com".
   --dry-run        Print the request (URL, headers, body) without sending.
                    The token is redacted in dry-run output.
-  --version        Print the version and exit.
+  -v, --version    Print the version and exit.
   -h, --help       Print this help and exit.
 
 Configuration (env file, default /etc/ntfy-send/.env):
@@ -136,7 +136,7 @@ validate_url() {
 for arg in "$@"; do
   case "$arg" in
     --) break ;;
-    --version)
+    -v|--version)
       echo "ntfy-send $VERSION"
       exit 0
       ;;
@@ -150,6 +150,9 @@ done
 # --- Load configuration (parsed as data, never sourced) -------------------
 if [[ ! -f "$ENV_FILE" ]]; then
   error_exit "Env file not found: $ENV_FILE"
+fi
+if [[ ! -r "$ENV_FILE" ]]; then
+  error_exit "Cannot read env file $ENV_FILE (permission denied). The system configuration is readable by root only; run with sudo, or set NTFY_ENV_FILE to your own env file."
 fi
 
 # Warn (do not fail) when the env file is readable by others: it holds a token.
@@ -310,7 +313,7 @@ while [[ $# -gt 0 ]]; do
       DRY_RUN="1"
       shift
       ;;
-    --version)
+    -v|--version)
       echo "ntfy-send $VERSION"
       exit 0
       ;;
