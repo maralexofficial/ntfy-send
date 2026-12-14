@@ -12,6 +12,7 @@
 
 set -u
 cd "$(dirname "$0")/.." || exit 1
+CURRENT_VERSION="$(tr -d '[:space:]' < VERSION)"
 
 PASS=0
 FAIL=0
@@ -91,7 +92,7 @@ assert_file "install: ssh-login-notify.sh installed" "$INSTALL_DIR/ssh-login-not
 assert_file "install: VERSION installed" "$INSTALL_DIR/VERSION"
 assert_file "install: marker installed" "$INSTALL_DIR/.ntfy-send-install"
 assert_eq "install: marker content" "ntfy-send:system:v1" "$(head -n 1 "$INSTALL_DIR/.ntfy-send-install")"
-assert_eq "install: VERSION content" "1.0.0" "$(tr -d '[:space:]' < "$INSTALL_DIR/VERSION")"
+assert_eq "install: VERSION content" "$CURRENT_VERSION" "$(tr -d '[:space:]' < "$INSTALL_DIR/VERSION")"
 assert_exec "install: ntfy-send.sh executable" "$INSTALL_DIR/ntfy-send.sh"
 assert_exec "install: ssh-login-notify.sh executable" "$INSTALL_DIR/ssh-login-notify.sh"
 assert_mode "install: marker mode 0600" "600" "$INSTALL_DIR/.ntfy-send-install"
@@ -102,7 +103,7 @@ if [[ -L "$BIN_DIR/ntfy-send" ]]; then ok "install: ntfy-send symlink"; else not
 if [[ -L "$BIN_DIR/ssh-login-notify" ]]; then ok "install: ssh-login-notify symlink"; else not_ok "install: ssh-login-notify symlink"; fi
 assert_eq "install: symlink target" "$INSTALL_DIR/ntfy-send.sh" "$(readlink "$BIN_DIR/ntfy-send")"
 # --version through the symlink must report the real version, not "dev".
-assert_eq "install: --version via symlink" "ntfy-send 1.0.0" "$("$BIN_DIR/ntfy-send" --version 2>/dev/null)"
+assert_eq "install: --version via symlink" "ntfy-send $CURRENT_VERSION" "$("$BIN_DIR/ntfy-send" --version 2>/dev/null)"
 OUT="$(NTFY_ENV_FILE="$CONFIG_FILE" "$BIN_DIR/ntfy-send" --dry-run "test" 2>&1)"
 EXIT=$?
 assert_eq "install: --dry-run via symlink exit 0" "0" "$EXIT"
@@ -122,7 +123,7 @@ assert_eq "reinstall allowed: exit 0" "0" "$EXIT"
 assert_contains "reinstall allowed: .env kept" "tk_kept_token" "$(cat "$CONFIG_FILE")"
 
 # --- 4. update.sh with the same version is a no-op ----------------------
-# Source override points at this checkout (VERSION 1.0.0), so no
+# Source override points at this checkout (current VERSION), so no
 # download is attempted.
 OUT="$(NTFY_SEND_SOURCE_DIR="$PWD" bash "$INSTALL_DIR/update.sh" </dev/null 2>&1)"
 EXIT=$?
@@ -130,22 +131,22 @@ assert_eq "update no-op: exit 0" "0" "$EXIT"
 assert_contains "update no-op: message" "already up to date" "$OUT"
 assert_no_file "update no-op: no backup created" "$INSTALL_DIR/backup"
 
-# --- 5. update.sh to 1.0.1: backup, .env preserved, version bumped -----
+# --- 5. update.sh to a newer version: backup, .env preserved, version bumped -----
 NEW_SOURCE="$TMP/new-source"
 cp -a . "$NEW_SOURCE"
 rm -rf "$NEW_SOURCE/.git"
-printf '%s\n' '1.0.1' > "$NEW_SOURCE/VERSION"
+printf '%s\n' '99.0.0' > "$NEW_SOURCE/VERSION"
 OUT="$(NTFY_SEND_SOURCE_DIR="$NEW_SOURCE" bash "$INSTALL_DIR/update.sh" </dev/null 2>&1)"
 EXIT=$?
-assert_eq "update 1.0.1: exit 0" "0" "$EXIT"
-assert_contains "update 1.0.1: shows old -> new" "1.0.0 -> 1.0.1" "$OUT"
-assert_eq "update 1.0.1: VERSION bumped" "1.0.1" "$(tr -d '[:space:]' < "$INSTALL_DIR/VERSION")"
-assert_eq "update 1.0.1: --version via symlink" "ntfy-send 1.0.1" "$("$BIN_DIR/ntfy-send" --version 2>/dev/null)"
-assert_contains "update 1.0.1: .env preserved" "tk_kept_token" "$(cat "$CONFIG_FILE")"
+assert_eq "update newer: exit 0" "0" "$EXIT"
+assert_contains "update newer: shows old -> new" "$CURRENT_VERSION -> 99.0.0" "$OUT"
+assert_eq "update newer: VERSION bumped" "99.0.0" "$(tr -d '[:space:]' < "$INSTALL_DIR/VERSION")"
+assert_eq "update newer: --version via symlink" "ntfy-send 99.0.0" "$("$BIN_DIR/ntfy-send" --version 2>/dev/null)"
+assert_contains "update newer: .env preserved" "tk_kept_token" "$(cat "$CONFIG_FILE")"
 BACKUP_DIR="$(find "$INSTALL_DIR/backup" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | head -n 1)"
-if [[ -n "$BACKUP_DIR" ]]; then ok "update 1.0.1: backup dir created"; else not_ok "update 1.0.1: backup dir created"; fi
-assert_file "update 1.0.1: backup has old ntfy-send.sh" "$BACKUP_DIR/ntfy-send.sh"
-assert_contains "update 1.0.1: backup has old .env" "tk_kept_token" "$(cat "$BACKUP_DIR/.env" 2>/dev/null || true)"
+if [[ -n "$BACKUP_DIR" ]]; then ok "update newer: backup dir created"; else not_ok "update newer: backup dir created"; fi
+assert_file "update newer: backup has old ntfy-send.sh" "$BACKUP_DIR/ntfy-send.sh"
+assert_contains "update newer: backup has old .env" "tk_kept_token" "$(cat "$BACKUP_DIR/.env" 2>/dev/null || true)"
 
 # --- 6. Downgrade guard ---------------------------------------------------
 OLD_SOURCE="$TMP/old-source"
@@ -156,7 +157,7 @@ OUT="$(NTFY_SEND_SOURCE_DIR="$OLD_SOURCE" bash "$INSTALL_DIR/update.sh" </dev/nu
 EXIT=$?
 if [[ "$EXIT" -ne 0 ]]; then ok "downgrade refused: exit non-zero"; else not_ok "downgrade refused: exit non-zero (got 0)"; fi
 assert_contains "downgrade refused: message" "downgrade" "$OUT"
-assert_eq "downgrade refused: version unchanged" "1.0.1" "$(tr -d '[:space:]' < "$INSTALL_DIR/VERSION")"
+assert_eq "downgrade refused: version unchanged" "99.0.0" "$(tr -d '[:space:]' < "$INSTALL_DIR/VERSION")"
 
 OUT="$(NTFY_SEND_SOURCE_DIR="$OLD_SOURCE" bash "$INSTALL_DIR/update.sh" --allow-downgrade </dev/null 2>&1)"
 EXIT=$?

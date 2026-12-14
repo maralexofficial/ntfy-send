@@ -14,6 +14,7 @@
 set -u
 cd "$(dirname "$0")/.." || exit 1
 SOURCE_DIR="$PWD"
+CURRENT_VERSION="$(tr -d '[:space:]' < VERSION)"
 
 PASS=0
 FAIL=0
@@ -153,7 +154,7 @@ run_migrate "$ROOT" --yes
 assert_eq "migrate: exit 0" "0" "$EXIT"
 assert_contains "migrate: success message" "Migration complete" "$OUT"
 # Acceptance from the migrated installed tree, via the symlink.
-assert_eq "migrate: --version via installed symlink" "ntfy-send 1.0.0" \
+assert_eq "migrate: --version via installed symlink" "ntfy-send $CURRENT_VERSION" \
   "$("$ROOT/usr/local/bin/ntfy-send" --version 2>/dev/null)"
 OUT2="$(NTFY_ENV_FILE="$ROOT/etc/ntfy-send/.env" "$ROOT/usr/local/bin/ntfy-send" --dry-run "test" 2>&1)"
 EXIT2=$?
@@ -284,7 +285,7 @@ OUT="$(NTFY_SEND_ROOT="$ROOT" NTFY_SEND_TEST_INSTALL=true \
   bash -s -- --yes < migrate.sh 2>&1)"
 EXIT=$?
 assert_eq "piped script migrate: exit 0" "0" "$EXIT"
-assert_eq "piped script migrate: --version via installed symlink" "ntfy-send 1.0.0" \
+assert_eq "piped script migrate: --version via installed symlink" "ntfy-send $CURRENT_VERSION" \
   "$("$ROOT/usr/local/bin/ntfy-send" --version 2>/dev/null)"
 assert_no_file "piped script migrate: old files moved" "$ROOT/usr/bin/ntfy-send"
 

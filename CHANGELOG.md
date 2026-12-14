@@ -5,6 +5,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-14
+
 ### Changed
 
 - Development-vs.-production standard: the online download in
@@ -37,6 +39,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   byte-for-byte, only the PAM line rewritten, old files moved into
   the backup after verification, never deleted outright. See
   `docs/INSTALL.md`.
+## [1.0.0] - 2026-12-10
+
+### Added
+
 - `install.sh`, `update.sh` and `uninstall.sh` (docker-watchdog
   style): canonical install under `/opt/ntfy-send`, symlinks in
   `/usr/local/bin`, config `/etc/ntfy-send/.env` (`0600`, never
@@ -58,7 +64,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Message from stdin: `ntfy-send -` or piped input with no message argument.
 - Priority names for `--prio`: `min`, `low`, `default`, `high`, `max`,
   `urgent` (mapped to 1-5).
-- `VERSION` file (`1.0.0`, proposal — not released or tagged yet).
+- `VERSION` file (`1.0.0`).
 - `docs/CONFIGURATION.md`, `docs/USAGE.md`, `docs/SECURITY.md`,
   `docs/SSH.md`; README rewritten to the docker-watchdog template.
 - `tests/run.sh` with a mock `curl` (no network needed) and

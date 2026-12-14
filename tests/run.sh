@@ -10,6 +10,7 @@
 
 set -u
 cd "$(dirname "$0")/.." || exit 1
+CURRENT_VERSION="$(tr -d '[:space:]' < VERSION)"
 
 PASS=0
 FAIL=0
@@ -205,7 +206,7 @@ if mock_called; then not_ok "--dry-run: curl must not be called"; else ok "--dry
 RUN_OUT="$(bash ntfy-send.sh --version </dev/null 2>/dev/null)"
 RUN_EXIT=$?
 assert_eq "--version: exit 0" "0" "$RUN_EXIT"
-assert_eq "--version: prints version" "ntfy-send 1.0.0" "$RUN_OUT"
+assert_eq "--version: prints version" "ntfy-send $CURRENT_VERSION" "$RUN_OUT"
 
 RUN_OUT="$(bash ntfy-send.sh --help </dev/null 2>/dev/null)"
 RUN_EXIT=$?
@@ -219,7 +220,7 @@ assert_contains "--help: lists dry-run" "--dry-run" "$RUN_OUT"
 RUN_OUT="$(NTFY_ENV_FILE="$TMP/does-not-exist.env" bash ntfy-send.sh --version </dev/null 2>"$TMP/stderr")"
 RUN_EXIT=$?
 assert_eq "--version without env: exit 0" "0" "$RUN_EXIT"
-assert_eq "--version without env: prints version" "ntfy-send 1.0.0" "$RUN_OUT"
+assert_eq "--version without env: prints version" "ntfy-send $CURRENT_VERSION" "$RUN_OUT"
 RUN_OUT="$(NTFY_ENV_FILE="$TMP/does-not-exist.env" bash ntfy-send.sh --help </dev/null 2>"$TMP/stderr")"
 RUN_EXIT=$?
 assert_eq "--help without env: exit 0" "0" "$RUN_EXIT"
