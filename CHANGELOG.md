@@ -5,6 +5,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-15
+
 ### Added
 
 - `bootstrap.sh`: the one online entry point and release-channel
@@ -17,7 +19,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   flags/environment are consumed by `bootstrap.sh` and never
   forwarded. `bootstrap.sh` is also a release asset
   (`releases/latest/download/bootstrap.sh`) and is covered by
-  `SHA256SUMS` next to the tarball.
+  `SHA256SUMS` next to the tarball, together with `install.sh`,
+  `update.sh` and `migrate.sh` as assets.
 
 ### Changed
 

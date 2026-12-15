@@ -58,11 +58,13 @@ assert_eq "build: exit 0" "0" "$EXIT"
 ASSET="ntfy-send-$CURRENT_VERSION.tar.gz"
 assert_file "build: tarball exists" "$TMP/dist1/$ASSET"
 assert_file "build: SHA256SUMS exists" "$TMP/dist1/SHA256SUMS"
-assert_file "build: bootstrap.sh asset exists" "$TMP/dist1/bootstrap.sh"
-if [[ -x "$TMP/dist1/bootstrap.sh" ]]; then ok "build: bootstrap.sh asset is executable"; else not_ok "build: bootstrap.sh asset is executable"; fi
 SUMS="$(cat "$TMP/dist1/SHA256SUMS")"
+for script_asset in bootstrap.sh install.sh update.sh migrate.sh; do
+    assert_file "build: $script_asset asset exists" "$TMP/dist1/$script_asset"
+    if [[ -x "$TMP/dist1/$script_asset" ]]; then ok "build: $script_asset asset is executable"; else not_ok "build: $script_asset asset is executable"; fi
+    assert_contains "build: SHA256SUMS covers $script_asset" "  $script_asset" "$SUMS"
+done
 assert_contains "build: SHA256SUMS covers tarball" "  $ASSET" "$SUMS"
-assert_contains "build: SHA256SUMS covers bootstrap.sh" "  bootstrap.sh" "$SUMS"
 assert_file "build: RELEASE-NOTES.md exists" "$TMP/dist1/RELEASE-NOTES.md"
 if (cd "$TMP/dist1" && sha256sum --check SHA256SUMS >/dev/null 2>&1); then
   ok "build: SHA256SUMS verifies"

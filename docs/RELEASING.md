@@ -49,8 +49,10 @@ from the changelog.
      with normalized modes (entrypoints `0755`)
    - `bootstrap.sh` — the online entry point asset
      (`releases/latest/download/bootstrap.sh`), mode `0755`
-   - `SHA256SUMS` — SHA-256 checksums of the tarball and
-     `bootstrap.sh`
+   - `install.sh`, `update.sh`, `migrate.sh` — installer assets,
+     mode `0755` (always published next to the tarball)
+   - `SHA256SUMS` — SHA-256 checksums of the tarball and all
+     script assets
    The release notes come from the `CHANGELOG.md` section for the
    version, extracted by the build script.
 7. Verify the release page shows the tag, the artifacts and the
@@ -67,8 +69,9 @@ bash scripts/build-release.sh --tag v<version> --output-dir dist
 
 Then create the GitHub Release for the tag in the web UI, paste
 `dist/RELEASE-NOTES.md` as the release notes and upload
-`dist/ntfy-send-<version>.tar.gz`, `dist/bootstrap.sh` and
-`dist/SHA256SUMS` as assets. All three are required: `bootstrap.sh`
+`dist/ntfy-send-<version>.tar.gz`, `dist/bootstrap.sh`,
+`dist/install.sh`, `dist/update.sh`, `dist/migrate.sh` and
+`dist/SHA256SUMS` as assets. All of them are required: `bootstrap.sh`
 refuses a release without the tarball and `SHA256SUMS`
 (fail-closed), and the one-liner needs the `bootstrap.sh` asset.
 
