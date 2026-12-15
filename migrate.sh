@@ -23,13 +23,13 @@ set -uo pipefail
 #   /opt/ntfy-send/, symlinks in /usr/local/bin/,
 #   /etc/ntfy-send/.env (preserved byte-for-byte, mode 0600)
 #
-# Usage: migrate.sh [--channel stable|dev] [--version vX.Y.Z]
-#                   [--dry-run] [--yes] [ref]
-#   Online default is the latest stable GitHub Release, SHA-256
-#   verified; --version pins a release, --channel dev follows main
-#   unverified, and no stable release fails closed. The positional
-#   ref / $NTFY_SEND_REF is a legacy unverified override. Ignored
-#   from a git clone.
+# Usage: bash migrate.sh [--dry-run] [--yes]
+#   Local-tree only: run from a git clone, or let bootstrap.sh
+#   download and verify the release payload and run this script
+#   from the extracted tree (bootstrap.sh migrate [--version
+#   vX.Y.Z] [--channel dev] [ref] --yes). Without a local tree the
+#   read-only detection/preview still runs, but a real migration
+#   refuses before changing anything and points at bootstrap.sh.
 #   --dry-run  Print exactly what would happen; change nothing.
 #   --yes      Skip the confirmation (required when stdin is piped
 #              and no terminal is available, e.g. curl | sudo bash
@@ -41,7 +41,6 @@ set -uo pipefail
 # NTFY_SEND_TEST_INSTALL=true, NTFY_SEND_SOURCE_DIR,
 # NTFY_SEND_MIGRATE_TIMESTAMP.
 
-REPO_SLUG="${NTFY_SEND_REPO:-maralexofficial/ntfy-send}"
 ROOT="${NTFY_SEND_ROOT:-}"
 INSTALL_DIR="${NTFY_SEND_INSTALL_DIR:-${ROOT}/opt/ntfy-send}"
 BIN_DIR="${NTFY_SEND_BIN_DIR:-${ROOT}/usr/local/bin}"
@@ -49,14 +48,6 @@ CONFIG_DIR="${NTFY_SEND_CONFIG_DIR:-${ROOT}/etc/ntfy-send}"
 CONFIG_FILE="${NTFY_SEND_CONFIG_FILE:-$CONFIG_DIR/.env}"
 OLD_BIN_DIR="${NTFY_SEND_OLD_BIN_DIR:-${ROOT}/usr/bin}"
 PAM_FILE="${NTFY_SEND_PAM_FILE:-${ROOT}/etc/pam.d/sshd}"
-REF="${NTFY_SEND_REF:-}"
-CHANNEL="${NTFY_SEND_CHANNEL:-stable}"
-VERSION_PIN="${NTFY_SEND_VERSION:-}"
-SOURCE_SELECTION_EXPLICIT=false
-if [[ -n "${NTFY_SEND_CHANNEL:-}" || -n "${NTFY_SEND_VERSION:-}" || -n "$REF" ]]; then
-  SOURCE_SELECTION_EXPLICIT=true
-fi
-SOURCE_FROM_RELEASE=false
 TEST_MIGRATE="${NTFY_SEND_TEST_INSTALL:-false}"
 SOURCE_DIR_OVERRIDE="${NTFY_SEND_SOURCE_DIR:-}"
 MARKER="$INSTALL_DIR/.ntfy-send-install"
@@ -65,7 +56,6 @@ OLD_NTFY="$OLD_BIN_DIR/ntfy-send"
 OLD_SSH="$OLD_BIN_DIR/ssh-login-notify"
 TIMESTAMP="${NTFY_SEND_MIGRATE_TIMESTAMP:-$(date +%Y%m%d-%H%M%S)}"
 BACKUP_DIR="$INSTALL_DIR/backup/migrate-$TIMESTAMP"
-TEMP_DIR=""
 DRY_RUN=false
 YES=false
 
@@ -74,153 +64,12 @@ success() { printf '[ OK ] %s\n' "$*"; }
 warn() { printf '[WARN] %s\n' "$*" >&2; }
 fail() { printf '[FAIL] %s\n' "$*" >&2; exit 1; }
 
-# --- Release channel bootstrap (duplicated verbatim on purpose) -------------
-# install.sh, update.sh and migrate.sh must each work standalone when
-# piped from GitHub (curl ... | sudo bash): a piped script cannot source
-# shared code before the payload is downloaded and verified. This block
-# is therefore identical in all three scripts; change it in all three.
-# guard.json caps duplicate_fail_blocks at the exact current count so
-# new duplication still fails the guard.
-#
-# Source selection (online mode only; a git clone is its own source):
-#   default          latest stable GitHub Release, SHA-256 verified
-#   --version vX.Y.Z that exact release, SHA-256 verified (pin/rollback)
-#   --channel dev    main branch archive, unverified (development only)
-#   NTFY_SEND_REF    legacy explicit git ref archive, unverified
-# No stable release, a missing asset or a checksum mismatch fails
-# closed: there is never a silent fallback to main.
-validate_source_selection() {
-  [[ "$REPO_SLUG" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ && "$REPO_SLUG" != *".."* ]] \
-    || fail "Invalid repository slug: $REPO_SLUG (expected owner/repo, set via NTFY_SEND_REPO)"
-  case "$CHANNEL" in
-    stable|dev) ;;
-    *) fail "Invalid channel: $CHANNEL (expected stable or dev; use --channel stable|dev or NTFY_SEND_CHANNEL)" ;;
-  esac
-  if [[ -n "$VERSION_PIN" ]]; then
-    [[ "$VERSION_PIN" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] \
-      || fail "Invalid version: $VERSION_PIN (expected vX.Y.Z, e.g. --version v1.0.0)"
-    if [[ "$CHANNEL" == "dev" ]]; then
-      fail "--version $VERSION_PIN pins a stable release and cannot be combined with --channel dev."
-    fi
-    CHANNEL="stable"
-  fi
-  if [[ -n "$REF" ]]; then
-    [[ "$REF" =~ ^[A-Za-z0-9._/-]+$ && "$REF" != *".."* ]] || fail "Invalid source ref: $REF"
-  fi
-}
-
-describe_source_selection() {
-  if [[ -n "$REF" ]]; then
-    printf 'git ref %s (unverified, legacy override)' "$REF"
-  elif [[ -n "$VERSION_PIN" ]]; then
-    printf 'stable release %s (pinned, SHA-256 verified)' "$VERSION_PIN"
-  elif [[ "$CHANNEL" == "dev" ]]; then
-    printf 'dev channel (main branch, unverified)'
-  else
-    printf 'latest stable release (SHA-256 verified)'
-  fi
-}
-
-# download_source: fetch the payload into $TEMP_DIR/source and set
-# SOURCE_ROOT. SOURCE_FROM_RELEASE is true only for a verified
-# stable-release payload.
-download_source() {
-  command -v curl >/dev/null 2>&1 || fail "curl is required for online installation."
-  TEMP_DIR="$(mktemp -d)"
-  mkdir -p "$TEMP_DIR/source"
-  local archive="$TEMP_DIR/ntfy-send.tar.gz"
-  info "Source: $(describe_source_selection)"
-  if [[ -n "$REF" ]]; then
-    warn "NTFY_SEND_REF=$REF overrides the channel selection: downloading that git ref unverified (legacy expert override)."
-    info "Downloading ntfy-send from GitHub (ref $REF)..."
-    curl --fail --silent --show-error --location \
-      "https://github.com/$REPO_SLUG/archive/$REF.tar.gz" -o "$archive" \
-      || fail "Could not download the repository archive for ref $REF from GitHub. Nothing was changed."
-    tar -xzf "$archive" --strip-components=1 -C "$TEMP_DIR/source" \
-      || fail "Could not extract the downloaded repository archive. Nothing was changed."
-  elif [[ "$CHANNEL" == "dev" ]]; then
-    warn "Dev channel: downloading the main branch, unverified. This is a development state, not a release."
-    info "Downloading ntfy-send from GitHub (dev channel, main)..."
-    curl --fail --silent --show-error --location \
-      "https://github.com/$REPO_SLUG/archive/main.tar.gz" -o "$archive" \
-      || fail "Could not download the main branch archive from GitHub. Nothing was changed."
-    tar -xzf "$archive" --strip-components=1 -C "$TEMP_DIR/source" \
-      || fail "Could not extract the downloaded repository archive. Nothing was changed."
-  else
-    download_release_payload "$archive"
-  fi
-  SOURCE_ROOT="$TEMP_DIR/source"
-}
-
-download_release_payload() {
-  local archive="$1" api_url release_json tag version asset_name
-  local tarball_url sums_url expected actual payload_version
-  command -v sha256sum >/dev/null 2>&1 \
-    || fail "sha256sum is required to verify the stable release download. Nothing was changed."
-  if [[ -n "$VERSION_PIN" ]]; then
-    api_url="https://api.github.com/repos/$REPO_SLUG/releases/tags/$VERSION_PIN"
-  else
-    api_url="https://api.github.com/repos/$REPO_SLUG/releases/latest"
-  fi
-  release_json="$TEMP_DIR/release.json"
-  info "Resolving stable release from GitHub ($REPO_SLUG)..."
-  if ! curl --fail --silent --show-error --location \
-      -H "Accept: application/vnd.github+json" "$api_url" -o "$release_json"; then
-    if [[ -n "$VERSION_PIN" ]]; then
-      fail "Release $VERSION_PIN was not found for $REPO_SLUG (or the GitHub API is unreachable). Refusing to fall back to main; nothing was changed. Check the version, or use --channel dev explicitly for the development state."
-    fi
-    fail "No stable release found for $REPO_SLUG (or the GitHub API is unreachable). Refusing to fall back to main; nothing was changed. Use --channel dev explicitly for the development state."
-  fi
-  tag="$(sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$release_json" | head -n 1)"
-  [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] \
-    || fail "GitHub release response has no valid tag_name ('$tag'). Refusing to continue; nothing was changed."
-  if [[ -n "$VERSION_PIN" && "$tag" != "$VERSION_PIN" ]]; then
-    fail "GitHub returned release $tag instead of the pinned $VERSION_PIN. Refusing to continue; nothing was changed."
-  fi
-  version="${tag#v}"
-  asset_name="ntfy-send-$version.tar.gz"
-  tarball_url="$(grep -o '"browser_download_url"[[:space:]]*:[[:space:]]*"[^"]*"' "$release_json" | sed 's/.*"\([^"]*\)"$/\1/' | grep -F "/$asset_name" | head -n 1 || true)"
-  sums_url="$(grep -o '"browser_download_url"[[:space:]]*:[[:space:]]*"[^"]*"' "$release_json" | sed 's/.*"\([^"]*\)"$/\1/' | grep -F '/SHA256SUMS' | head -n 1 || true)"
-  if [[ "$tarball_url" != https://* || "$sums_url" != https://* ]]; then
-    fail "Release $tag does not provide both $asset_name and SHA256SUMS assets. Refusing to install an unverified payload; nothing was changed."
-  fi
-  info "Downloading ntfy-send $tag (stable release)..."
-  curl --fail --silent --show-error --location "$tarball_url" -o "$archive" \
-    || fail "Could not download $asset_name from release $tag. Nothing was changed."
-  curl --fail --silent --show-error --location "$sums_url" -o "$TEMP_DIR/SHA256SUMS" \
-    || fail "Could not download SHA256SUMS from release $tag. Nothing was changed."
-  expected="$(awk -v name="$asset_name" '$2 == name || $2 == "*" name { print $1; exit }' "$TEMP_DIR/SHA256SUMS")"
-  [[ "$expected" =~ ^[0-9a-fA-F]{64}$ ]] \
-    || fail "SHA256SUMS in release $tag has no valid checksum for $asset_name. Refusing to install; nothing was changed."
-  actual="$(sha256sum "$archive" | awk '{ print $1 }')"
-  if [[ "${actual,,}" != "${expected,,}" ]]; then
-    fail "Checksum mismatch for $asset_name (expected $expected, got $actual). Refusing to install; nothing was changed."
-  fi
-  success "SHA-256 checksum verified for $asset_name."
-  tar -xzf "$archive" -C "$TEMP_DIR/source" \
-    || fail "Could not extract the downloaded release archive. Nothing was changed."
-  payload_version=""
-  if [[ -f "$TEMP_DIR/source/VERSION" ]]; then
-    payload_version="$(tr -d '[:space:]' < "$TEMP_DIR/source/VERSION")"
-  fi
-  [[ "$payload_version" == "$version" ]] \
-    || fail "Release $tag payload contains VERSION '$payload_version'. Refusing to install; nothing was changed."
-  # shellcheck disable=SC2034 # read by update.sh (rollback allowance)
-  SOURCE_FROM_RELEASE=true
-}
-# --- End of duplicated release channel bootstrap ----------------------------
-
-cleanup() {
-  if [[ -n "$TEMP_DIR" && -d "$TEMP_DIR" ]]; then rm -rf -- "$TEMP_DIR"; fi
-}
-trap cleanup EXIT
 trap 'warn "Migration aborted by INT."; exit 130' INT
 trap 'warn "Migration aborted by TERM."; exit 143' TERM
 
 usage() {
   cat <<'EOF'
-Usage: migrate.sh [--channel stable|dev] [--version vX.Y.Z]
-                  [--dry-run] [--yes] [ref]
+Usage: bash migrate.sh [--dry-run] [--yes]
 
 Migrate a legacy manual ntfy-send installation to the canonical layout.
 
@@ -229,25 +78,20 @@ Entry paths:
                      line left: prints a message, exits 0, changes nothing.
   No legacy install  No /usr/bin/ntfy-send, /usr/bin/ssh-login-notify or
                      legacy PAM line found: exits non-zero and points
-                     at install.sh for a fresh installation.
+                     at bootstrap.sh install for a fresh installation.
   Legacy install     Preview, confirm (default: no), back up, install
                      /opt/ntfy-send + /usr/local/bin symlinks, preserve
                      /etc/ntfy-send/.env, rewrite the PAM line to
                      /usr/local/bin/ssh-login-notify, verify, then move
                      the old /usr/bin files into the backup.
 
+Online migration goes through bootstrap.sh, the one release-channel
+mechanism (stable by default, SHA-256 verified; --version vX.Y.Z
+pins a release, --channel dev follows main unverified, a positional
+ref is the legacy unverified override):
+  curl -fsSL https://github.com/maralexofficial/ntfy-send/releases/latest/download/bootstrap.sh | sudo bash -s -- migrate --yes
+
 Options:
-  --channel stable|dev
-             Online source channel (default: stable = latest stable
-             GitHub Release, SHA-256 verified; no stable release
-             fails closed, never a silent main fallback. dev = main
-             branch, unverified, development only).
-  --version vX.Y.Z
-             Migrate to exactly that stable release (pin),
-             SHA-256 verified.
-  ref        Legacy positional git ref, unverified; overrides the
-             channel selection. Prefer --version.
-             Channel/version/ref are ignored from a git clone.
   --dry-run  Print exactly what would happen; change nothing.
   --yes      Skip the confirmation. Required when stdin is piped and
              no terminal is available.
@@ -255,22 +99,17 @@ Options:
 EOF
 }
 
-REF_FROM_ARG=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     -h|--help) usage; exit 0 ;;
     --dry-run) DRY_RUN=true; shift ;;
     --yes) YES=true; shift ;;
-    --channel) [[ $# -ge 2 ]] || fail "--channel needs a value: stable or dev."; CHANNEL="$2"; SOURCE_SELECTION_EXPLICIT=true; shift 2 ;;
-    --channel=*) CHANNEL="${1#--channel=}"; SOURCE_SELECTION_EXPLICIT=true; shift ;;
-    --version) [[ $# -ge 2 ]] || fail "--version needs a value: vX.Y.Z."; VERSION_PIN="$2"; SOURCE_SELECTION_EXPLICIT=true; shift 2 ;;
-    --version=*) VERSION_PIN="${1#--version=}"; SOURCE_SELECTION_EXPLICIT=true; shift ;;
-    --*) fail "Unknown option: $1. See migrate.sh --help." ;;
-    *) [[ -z "$REF_FROM_ARG" ]] || fail "Only one ref may be given: $1"; REF_FROM_ARG="$1"; shift ;;
+    --channel|--channel=*|--version|--version=*)
+      fail "Source selection moved to bootstrap.sh: curl -fsSL https://github.com/maralexofficial/ntfy-send/releases/latest/download/bootstrap.sh | sudo bash -s -- migrate $1 --yes" ;;
+    --*) fail "Unknown option: $1. See bash migrate.sh --help." ;;
+    *) fail "Unexpected argument: $1. A legacy ref is given to bootstrap.sh: bash bootstrap.sh migrate $1 --yes" ;;
   esac
 done
-if [[ -n "$REF_FROM_ARG" ]]; then REF="$REF_FROM_ARG"; SOURCE_SELECTION_EXPLICIT=true; fi
-validate_source_selection
 [[ "$TIMESTAMP" =~ ^[A-Za-z0-9._-]+$ ]] || fail "Invalid migration timestamp: $TIMESTAMP"
 
 if [[ "$(uname -s)" != "Linux" ]]; then fail "ntfy-send currently supports Linux only."; fi
@@ -280,7 +119,7 @@ if [[ "$TEST_MIGRATE" != "true" ]]; then
   [[ "$BIN_DIR" == "/usr/local/bin" && "$CONFIG_DIR" == "/etc/ntfy-send" ]] || fail "Refusing overridden system paths outside test mode."
   [[ "$OLD_BIN_DIR" == "/usr/bin" && "$PAM_FILE" == "/etc/pam.d/sshd" && "$CONFIG_FILE" == "/etc/ntfy-send/.env" ]] || fail "Refusing overridden legacy/PAM/config paths outside test mode."
   if [[ "$(id -u)" -ne 0 ]]; then
-    fail "Run the migration as root: curl -fsSL https://raw.githubusercontent.com/maralexofficial/ntfy-send/main/migrate.sh | sudo bash -s -- --yes"
+    fail "Run the migration as root: curl -fsSL https://github.com/maralexofficial/ntfy-send/releases/latest/download/bootstrap.sh | sudo bash -s -- migrate --yes"
   fi
 fi
 # The canonical installer owns <config-dir>/.env; a config override is
@@ -358,7 +197,7 @@ if [[ "$LEGACY_FOUND" != "true" ]]; then
   if marker_valid; then
     fail "No legacy installation found, but a canonical installation exists at $INSTALL_DIR with missing or wrong symlinks. Run update.sh to repair/update it; migrate.sh changes nothing."
   fi
-  fail "No legacy ntfy-send installation found (looked for $OLD_NTFY, $OLD_SSH and a legacy PAM line in $PAM_FILE). For a fresh installation run install.sh instead: curl -fsSL https://raw.githubusercontent.com/maralexofficial/ntfy-send/main/install.sh | sudo bash"
+  fail "No legacy ntfy-send installation found (looked for $OLD_NTFY, $OLD_SSH and a legacy PAM line in $PAM_FILE). For a fresh installation run install.sh instead: curl -fsSL https://github.com/maralexofficial/ntfy-send/releases/latest/download/bootstrap.sh | sudo bash -s -- install"
 fi
 
 # Refuse an unsafe canonical directory before creating any backup in it.
@@ -371,7 +210,7 @@ if [[ -d "$INSTALL_DIR" ]] && ! marker_valid; then
     [[ -e "$entry" ]] || continue
     case "${entry##*/}" in
       .|..) continue ;;
-      ntfy-send.sh|ssh-login-notify.sh|install.sh|update.sh|uninstall.sh|migrate.sh|VERSION|.env.example|.ntfy-send-install|backup) ;;
+      ntfy-send.sh|ssh-login-notify.sh|bootstrap.sh|install.sh|update.sh|uninstall.sh|migrate.sh|VERSION|.env.example|.ntfy-send-install|backup) ;;
       *) fail "Refusing to migrate into a non-ntfy-send directory: $INSTALL_DIR (unexpected entry: ${entry##*/}). Nothing changed." ;;
     esac
   done
@@ -406,7 +245,7 @@ print_preview() {
     info "      session optional pam_exec.so /usr/local/bin/ssh-login-notify"
   fi
   info "  Backup first: $BACKUP_DIR (old files, .env and PAM file; .env backup mode 0600)"
-  info "  Source: $(describe_source_selection) (online download; a git clone is its own source)"
+  info "  Source: local tree (git clone, or the release payload bootstrap.sh downloaded and SHA-256 verified)"
   info "  Install: $INSTALL_DIR with symlinks $BIN_DIR/ntfy-send and $BIN_DIR/ssh-login-notify (via install.sh)"
   info "  Verify: ntfy-send --version, ntfy-send --dry-run with the preserved .env, ssh-login-notify executable, PAM line"
   info "  Then move recognised old files to $BACKUP_DIR/moved-from-usr-bin/ (never deleted outright)"
@@ -433,7 +272,7 @@ if [[ "$YES" != "true" ]]; then
     read -r answer <&3 || answer=""
     exec 3>&-
   else
-    fail "Migration needs confirmation, but stdin is piped and no terminal is available. Re-run with --yes to migrate without asking: curl -fsSL https://raw.githubusercontent.com/maralexofficial/ntfy-send/main/migrate.sh | sudo bash -s -- --yes"
+    fail "Migration needs confirmation, but stdin is piped and no terminal is available. Re-run with --yes to migrate without asking: curl -fsSL https://github.com/maralexofficial/ntfy-send/releases/latest/download/bootstrap.sh | sudo bash -s -- migrate --yes"
   fi
   case "$answer" in
     y|Y|yes|YES) ;;
@@ -454,13 +293,10 @@ else
     fi
   fi
 fi
-if [[ -n "$SOURCE_ROOT" && "$SOURCE_SELECTION_EXPLICIT" == "true" ]]; then
-  info "Local source detected: channel/version selection ($(describe_source_selection)) is ignored; the local tree is the migration source."
-fi
 if [[ -z "$SOURCE_ROOT" ]]; then
-  download_source
+  fail "No local ntfy-send tree found next to migrate.sh. migrate.sh is local-tree only; for online migration use bootstrap.sh: curl -fsSL https://github.com/maralexofficial/ntfy-send/releases/latest/download/bootstrap.sh | sudo bash -s -- migrate --yes. Nothing was changed."
 fi
-for required in ntfy-send.sh ssh-login-notify.sh .env.example VERSION install.sh update.sh uninstall.sh migrate.sh; do
+for required in ntfy-send.sh ssh-login-notify.sh .env.example VERSION bootstrap.sh install.sh update.sh uninstall.sh migrate.sh; do
   [[ -f "$SOURCE_ROOT/$required" ]] || fail "Required file missing in source: $required. Nothing was changed."
 done
 NEW_VERSION="$(tr -d '[:space:]' < "$SOURCE_ROOT/VERSION")"
@@ -498,7 +334,7 @@ if ! NTFY_SEND_ROOT="$ROOT" \
      NTFY_SEND_TEST_INSTALL="$TEST_MIGRATE" \
      NTFY_SEND_SOURCE_DIR="$SOURCE_ROOT" \
      NTFY_SEND_ALLOW_REINSTALL="$ALLOW_REINSTALL" \
-     NTFY_SEND_CHANNEL=stable NTFY_SEND_VERSION='' NTFY_SEND_REF='' \
+     NTFY_SEND_CHANNEL='' NTFY_SEND_VERSION='' NTFY_SEND_REF='' NTFY_SEND_PINNED_RELEASE='' \
      bash "$SOURCE_ROOT/install.sh"; then
   fail "Canonical installation or its verification failed. The legacy files and the PAM line were left in place. Backup: $BACKUP_DIR — fix the reported problem (usually $CONFIG_FILE) and re-run migrate.sh."
 fi

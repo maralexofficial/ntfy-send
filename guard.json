@@ -2,23 +2,13 @@
   "warn_lines": 300,
   "fail_lines": 500,
   "duplicate_window": 8,
-  "duplicate_fail_blocks": 113,
+  "duplicate_fail_blocks": 14,
   "todo_limit": null,
   "ignore": [],
   "allowlist": [
     {
-      "path": "install.sh",
-      "reason": "Release-channel bootstrap duplicated verbatim in install.sh/update.sh/migrate.sh on purpose: a piped script (curl | sudo bash) is standalone and cannot source shared code before the stable-release payload is downloaded and SHA-256 verified. duplicate_fail_blocks is capped at the exact current count (113 since 2026-12-15: +1 block from the identical CURRENT_VERSION derivation in the test suites, +7 blocks from the shared test-harness header/assert helpers in tests/build-release.sh, same pattern as the existing suites) so new duplication still fails.",
-      "expires": "2027-06-14"
-    },
-    {
-      "path": "update.sh",
-      "reason": "Release-channel bootstrap duplicated verbatim in install.sh/update.sh/migrate.sh on purpose: a piped script (curl | sudo bash) is standalone and cannot source shared code before the stable-release payload is downloaded and SHA-256 verified. duplicate_fail_blocks is capped at the exact current count (113 since 2026-12-15: +1 block from the identical CURRENT_VERSION derivation in the test suites, +7 blocks from the shared test-harness header/assert helpers in tests/build-release.sh, same pattern as the existing suites) so new duplication still fails.",
-      "expires": "2027-06-14"
-    },
-    {
       "path": "migrate.sh",
-      "reason": "Legacy-migration entry paths (detect/preview/confirm/backup/PAM rewrite/verify/move) plus the verbatim release-channel bootstrap shared with install.sh/update.sh (piped scripts cannot source shared code before the payload is verified). Split or shrink in a dedicated refactor phase; duplicate_fail_blocks is capped at the exact current count (113 since 2026-12-15: +1 block from the identical CURRENT_VERSION derivation in the test suites, +7 blocks from the shared test-harness header/assert helpers in tests/build-release.sh, same pattern as the existing suites).",
+      "reason": "Legacy-migration entry paths (detect/preview/confirm/backup/PAM rewrite/verify/move) in one script; split or shrink in a dedicated refactor phase. duplicate_fail_blocks lowered 113 -> 14 on 2026-12-15 after the bootstrap alignment removed the verbatim release-channel block from install.sh/update.sh/migrate.sh (channel logic now lives once in bootstrap.sh); the remaining 14 blocks are the shared test-harness header/assert helpers across the test suites. Cap stays at the exact current count so new duplication still fails.",
       "expires": "2027-06-14"
     }
   ]

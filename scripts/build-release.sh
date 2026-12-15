@@ -10,10 +10,12 @@ set -Eeuo pipefail
 # entries, owner/group 0:0, fixed mtime, gzip -n, normalized modes).
 #
 # Layout: files live in the tarball ROOT (no top-level directory).
-# install.sh/update.sh/migrate.sh extract the release payload
-# without --strip-components and expect VERSION in the root; already
-# released installers must keep reading future tarballs, so this
-# layout must not change.
+# bootstrap.sh (and already released installers) extract the
+# release payload without --strip-components and expect VERSION in
+# the root, so this layout must not change. bootstrap.sh is also
+# emitted as its own release asset: it is the online entry point
+# (releases/latest/download/bootstrap.sh), and SHA256SUMS covers
+# both the tarball and bootstrap.sh.
 #
 # Usage:
 #   bash scripts/build-release.sh [--tag vX.Y.Z] [--output-dir DIR]
@@ -21,8 +23,9 @@ set -Eeuo pipefail
 #
 # Outputs in the output directory (default: dist/):
 #   ntfy-send-X.Y.Z.tar.gz
-#   SHA256SUMS
-#   RELEASE-NOTES.md   (extracted from CHANGELOG.md, not an asset)
+#   bootstrap.sh         (online entry point asset, mode 0755)
+#   SHA256SUMS           (covers the tarball and bootstrap.sh)
+#   RELEASE-NOTES.md     (extracted from CHANGELOG.md, not an asset)
 
 ROOT_DIR="${NTFY_SEND_RELEASE_SOURCE_ROOT:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)}"
 OUTPUT_DIR="dist"
@@ -67,16 +70,16 @@ fi
 TAG="v$VERSION"
 ASSET="ntfy-send-$VERSION.tar.gz"
 
-# Runtime allowlist: exactly what an installed tree needs. This is
-# the same list the release workflow used to tar inline, so the
-# artifact contents do not change with this script. build-release.sh
-# itself is a development tool and stays out of the tarball.
+# Runtime allowlist: exactly what an installed tree needs.
+# build-release.sh itself is a development tool and stays out of
+# the tarball.
 ALLOWLIST_FILES=(
     .env.example
     CHANGELOG.md
     LICENSE
     README.md
     VERSION
+    bootstrap.sh
     guard.json
     install.sh
     migrate.sh
@@ -90,6 +93,7 @@ ALLOWLIST_DIRS=(
     docs
 )
 ENTRYPOINTS=(
+    bootstrap.sh
     install.sh
     migrate.sh
     ntfy-send.sh
@@ -181,9 +185,10 @@ trap 'rm -rf -- "$STAGING"; rm -f -- "$NOTES_TMP" "$FILE_LIST"' EXIT
         -cf - -T "$FILE_LIST" | gzip -n > "$OUTPUT_DIR/$ASSET"
 )
 cp -- "$NOTES_TMP" "$OUTPUT_DIR/RELEASE-NOTES.md"
+install -m 0755 "$ROOT_DIR/bootstrap.sh" "$OUTPUT_DIR/bootstrap.sh"
 (
     cd -- "$OUTPUT_DIR"
-    sha256sum "$ASSET" > SHA256SUMS
+    sha256sum "$ASSET" bootstrap.sh > SHA256SUMS
     sha256sum --check SHA256SUMS >/dev/null
 )
 
@@ -210,7 +215,19 @@ for entrypoint in "${ENTRYPOINTS[@]}"; do
         || fail "Release entrypoint is not 0755 in the artifact: $entrypoint"
 done
 
+# The bootstrap asset must be the allowlisted file, executable, and
+# covered by SHA256SUMS next to the tarball.
+[[ -x "$OUTPUT_DIR/bootstrap.sh" ]] \
+    || fail "Release bootstrap asset is missing or not executable: $OUTPUT_DIR/bootstrap.sh"
+cmp -s "$ROOT_DIR/bootstrap.sh" "$OUTPUT_DIR/bootstrap.sh" \
+    || fail "Release bootstrap asset differs from the source bootstrap.sh."
+for asset_name in "$ASSET" bootstrap.sh; do
+    grep -Eq "^[0-9a-f]{64}  ${asset_name//./\\.}$" "$OUTPUT_DIR/SHA256SUMS" \
+        || fail "SHA256SUMS has no checksum line for $asset_name."
+done
+
 info "Release artifact: $OUTPUT_DIR/$ASSET"
+info "Bootstrap asset:  $OUTPUT_DIR/bootstrap.sh"
 info "Checksum file:    $OUTPUT_DIR/SHA256SUMS"
 info "Release notes:    $OUTPUT_DIR/RELEASE-NOTES.md"
 success "Built $ASSET for $TAG (SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH)."

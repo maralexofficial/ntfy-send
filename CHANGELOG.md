@@ -7,6 +7,32 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- `bootstrap.sh`: the one online entry point and release-channel
+  mechanism (`bash bootstrap.sh install|update|migrate`), following
+  the wireguard-installer pattern. It downloads the latest stable
+  release by default (SHA-256 verified, fail-closed),
+  `--version vX.Y.Z` pins a release (update rollback),
+  `--channel dev` follows `main` unverified, and the legacy
+  `NTFY_SEND_REF`/positional ref override keeps working. Selection
+  flags/environment are consumed by `bootstrap.sh` and never
+  forwarded. `bootstrap.sh` is also a release asset
+  (`releases/latest/download/bootstrap.sh`) and is covered by
+  `SHA256SUMS` next to the tarball.
+
+### Changed
+
+- **Breaking (one-liners):** `install.sh`, `update.sh` and
+  `migrate.sh` are local-tree only now; the channel logic that was
+  duplicated verbatim in all three moved into `bootstrap.sh`. The
+  old piped one-liners (`main/install.sh | sudo bash`, likewise
+  `update.sh`/`migrate.sh`) no longer work — piped without a local
+  tree the scripts refuse with a pointer at the new form:
+  `curl -fsSL https://github.com/maralexofficial/ntfy-send/releases/latest/download/bootstrap.sh | sudo bash -s -- install`
+  (likewise `update` / `migrate --yes`). From a git clone,
+  `bash install.sh` / `bash update.sh` / `bash migrate.sh` keep
+  working unchanged. Installed trees now also carry `bootstrap.sh`
+  in `/opt/ntfy-send/`.
+
 - `scripts/build-release.sh`: the single release build for the
   workflow and manual releases. Verifies tag/`VERSION`/`CHANGELOG.md`
   agreement, builds the tarball from an explicit runtime allowlist

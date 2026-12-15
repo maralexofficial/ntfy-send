@@ -58,6 +58,11 @@ assert_eq "build: exit 0" "0" "$EXIT"
 ASSET="ntfy-send-$CURRENT_VERSION.tar.gz"
 assert_file "build: tarball exists" "$TMP/dist1/$ASSET"
 assert_file "build: SHA256SUMS exists" "$TMP/dist1/SHA256SUMS"
+assert_file "build: bootstrap.sh asset exists" "$TMP/dist1/bootstrap.sh"
+if [[ -x "$TMP/dist1/bootstrap.sh" ]]; then ok "build: bootstrap.sh asset is executable"; else not_ok "build: bootstrap.sh asset is executable"; fi
+SUMS="$(cat "$TMP/dist1/SHA256SUMS")"
+assert_contains "build: SHA256SUMS covers tarball" "  $ASSET" "$SUMS"
+assert_contains "build: SHA256SUMS covers bootstrap.sh" "  bootstrap.sh" "$SUMS"
 assert_file "build: RELEASE-NOTES.md exists" "$TMP/dist1/RELEASE-NOTES.md"
 if (cd "$TMP/dist1" && sha256sum --check SHA256SUMS >/dev/null 2>&1); then
   ok "build: SHA256SUMS verifies"
@@ -67,7 +72,7 @@ fi
 
 # --- 5. Tarball layout: files in the root, allowlist only --------------
 LISTING="$(tar -tzf "$TMP/dist1/$ASSET")"
-for expected in VERSION ntfy-send.sh ssh-login-notify.sh install.sh \
+for expected in VERSION ntfy-send.sh ssh-login-notify.sh bootstrap.sh install.sh \
   migrate.sh update.sh uninstall.sh README.md LICENSE CHANGELOG.md \
   .env.example guard.json scripts/guard.py docs/INSTALL.md; do
   if printf '%s\n' "$LISTING" | grep -Fxq "$expected"; then
@@ -93,7 +98,7 @@ assert_eq "tarball: VERSION content" "$CURRENT_VERSION" "$EXTRACTED_VERSION"
 
 # --- 6. Entrypoints are 0755, other files 0644 --------------------------
 VERBOSE="$(tar -tvzf "$TMP/dist1/$ASSET")"
-for entrypoint in ntfy-send.sh ssh-login-notify.sh install.sh \
+for entrypoint in ntfy-send.sh ssh-login-notify.sh bootstrap.sh install.sh \
   migrate.sh update.sh uninstall.sh; do
   if printf '%s\n' "$VERBOSE" | grep -E "^-rwxr-xr-x .* $entrypoint\$" >/dev/null; then
     ok "tarball: $entrypoint is 0755"

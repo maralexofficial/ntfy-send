@@ -11,8 +11,9 @@ produce identical artifacts. The script verifies that the tag,
 `VERSION` and the `CHANGELOG.md` section for the version agree,
 builds the tarball from an explicit runtime allowlist (files in the
 tarball root, normalized modes, sorted entries, fixed owner/mtime —
-reproducible bytes), writes `SHA256SUMS` and extracts
-`RELEASE-NOTES.md` from the changelog.
+reproducible bytes), emits `bootstrap.sh` as its own asset,
+writes `SHA256SUMS` covering both and extracts `RELEASE-NOTES.md`
+from the changelog.
 
 ## Release checklist
 
@@ -22,8 +23,8 @@ reproducible bytes), writes `SHA256SUMS` and extracts
 2. Set `VERSION` to the new version (without a `v` prefix, e.g. `1.1.1`).
 3. Run the checks locally and make sure they are green:
    ```bash
-   bash -n ntfy-send.sh ssh-login-notify.sh install.sh migrate.sh update.sh uninstall.sh scripts/build-release.sh tests/run.sh tests/install.sh tests/migrate.sh tests/channel.sh tests/build-release.sh
-   shellcheck ntfy-send.sh ssh-login-notify.sh install.sh migrate.sh update.sh uninstall.sh scripts/build-release.sh tests/run.sh tests/install.sh tests/migrate.sh tests/channel.sh tests/build-release.sh
+   bash -n ntfy-send.sh ssh-login-notify.sh bootstrap.sh install.sh migrate.sh update.sh uninstall.sh scripts/build-release.sh tests/run.sh tests/install.sh tests/migrate.sh tests/channel.sh tests/build-release.sh
+   shellcheck ntfy-send.sh ssh-login-notify.sh bootstrap.sh install.sh migrate.sh update.sh uninstall.sh scripts/build-release.sh tests/run.sh tests/install.sh tests/migrate.sh tests/channel.sh tests/build-release.sh
    bash tests/run.sh
    bash tests/install.sh
    bash tests/migrate.sh
@@ -42,11 +43,14 @@ reproducible bytes), writes `SHA256SUMS` and extracts
    build script refuses a mismatch.
 6. Watch the Release workflow run on GitHub. It publishes the release
    with these artifacts:
-   - `ntfy-send-<version>.tar.gz` — scripts, installer/updater,
+   - `ntfy-send-<version>.tar.gz` — scripts (incl. `bootstrap.sh`),
      README, LICENSE, CHANGELOG, VERSION, `.env.example`, `docs/`,
      `guard.json` and `scripts/guard.py`, files in the tarball root
      with normalized modes (entrypoints `0755`)
-   - `SHA256SUMS` — SHA-256 checksum of the tarball
+   - `bootstrap.sh` — the online entry point asset
+     (`releases/latest/download/bootstrap.sh`), mode `0755`
+   - `SHA256SUMS` — SHA-256 checksums of the tarball and
+     `bootstrap.sh`
    The release notes come from the `CHANGELOG.md` section for the
    version, extracted by the build script.
 7. Verify the release page shows the tag, the artifacts and the
@@ -63,9 +67,10 @@ bash scripts/build-release.sh --tag v<version> --output-dir dist
 
 Then create the GitHub Release for the tag in the web UI, paste
 `dist/RELEASE-NOTES.md` as the release notes and upload
-`dist/ntfy-send-<version>.tar.gz` and `dist/SHA256SUMS` as assets.
-Both assets are required: the installer refuses a release without
-them (fail-closed).
+`dist/ntfy-send-<version>.tar.gz`, `dist/bootstrap.sh` and
+`dist/SHA256SUMS` as assets. All three are required: `bootstrap.sh`
+refuses a release without the tarball and `SHA256SUMS`
+(fail-closed), and the one-liner needs the `bootstrap.sh` asset.
 
 ## Notes
 
@@ -79,8 +84,9 @@ them (fail-closed).
   manually with locally built artifacts while GitHub Actions was
   unavailable. From the next tag onwards the workflow and the manual
   path share `scripts/build-release.sh`.
-- Production installs and updates default to the latest stable
-  release and verify the tarball against `SHA256SUMS`; a release
-  without both assets is refused by the installer (fail-closed).
+- Production installs and updates go through `bootstrap.sh`,
+  default to the latest stable release and verify the tarball
+  against `SHA256SUMS`; a release without the tarball and
+  `SHA256SUMS` assets is refused (fail-closed).
   The `v1.0.0` tarball predates `migrate.sh` and the channel logic;
   `v1.1.0` and later ship them in the verified payload.

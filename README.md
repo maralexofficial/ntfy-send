@@ -67,16 +67,19 @@ ntfy-send alerts "Disk full" "Only 2 GB left on /" --prio=high --tags=warning,di
 ### Option A: one-command install (recommended)
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/maralexofficial/ntfy-send/main/install.sh | sudo bash
+curl -fsSL https://github.com/maralexofficial/ntfy-send/releases/latest/download/bootstrap.sh | sudo bash -s -- install
 ```
 
-The script itself is fetched from `main`, but the installed payload
-defaults to the **latest stable GitHub Release**, SHA-256 verified
-against the release `SHA256SUMS`. Pin a release with
-`sudo bash -s -- --version v1.0.0`, or follow the development state
-on `main` (unverified, not for production) with
-`sudo bash -s -- --channel dev`. When no stable release exists the
-installer fails closed instead of silently falling back to `main`.
+`bootstrap.sh` is the one online entry point: it downloads the
+**latest stable GitHub Release** by default, SHA-256 verified
+against the release `SHA256SUMS`, and runs the installer from the
+extracted tree. Pin a release with
+`sudo bash -s -- install --version v1.0.0`, or follow the
+development state on `main` (unverified, not for production) with
+`sudo bash -s -- install --channel dev`. When no stable release
+exists the bootstrap fails closed instead of silently falling back
+to `main`. `install.sh`/`update.sh`/`migrate.sh` themselves are
+local-tree only (git clone or extracted payload).
 See [Installation](docs/INSTALL.md).
 
 ### Option B: from a git clone
@@ -91,7 +94,8 @@ sudo bash install.sh
 them into `/usr/local/bin/`, creates `/etc/ntfy-send/.env` from
 `.env.example` only when it does not exist yet, and verifies the
 install with `--version` and `--dry-run`. Re-running it over an
-existing install is refused — use `update.sh` for updates. An
+existing install is refused — use `bootstrap.sh update` (or
+`bash update.sh` from a clone) for updates. An
 existing legacy manual install (`/usr/bin/ntfy-send`) is moved to
 the canonical layout with `migrate.sh` instead — see
 [Migrating an existing installation](docs/INSTALL.md#migrating-an-existing-installation).
@@ -113,12 +117,13 @@ notification to the default topic.
 To update an installed host later:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/maralexofficial/ntfy-send/main/update.sh | sudo bash
+curl -fsSL https://github.com/maralexofficial/ntfy-send/releases/latest/download/bootstrap.sh | sudo bash -s -- update
 ```
 
-`update.sh` updates to the latest stable release by default
-(SHA-256 verified; `--version vX.Y.Z` pins a release and doubles as
-the explicit rollback, `--channel dev` follows `main` unverified).
+`bootstrap.sh update` updates to the latest stable release by
+default (SHA-256 verified; `--version vX.Y.Z` pins a release and
+doubles as the explicit rollback, `--channel dev` follows `main`
+unverified).
 It shows old → new version, does nothing when already up to date,
 refuses unpinned downgrades unless `--allow-downgrade` is given,
 backs up the old files under `/opt/ntfy-send/backup/<timestamp>/`
@@ -129,7 +134,7 @@ uninstallation](docs/INSTALL.md).
 
 | Purpose | Canonical path |
 |---|---|
-| Program files | `/opt/ntfy-send/` (`ntfy-send.sh`, `ssh-login-notify.sh`, `install.sh`, `migrate.sh`, `update.sh`, `uninstall.sh`, `VERSION`) |
+| Program files | `/opt/ntfy-send/` (`ntfy-send.sh`, `ssh-login-notify.sh`, `bootstrap.sh`, `install.sh`, `migrate.sh`, `update.sh`, `uninstall.sh`, `VERSION`) |
 | `ntfy-send` command | `/usr/local/bin/ntfy-send` (symlink) |
 | `ssh-login-notify` command | `/usr/local/bin/ssh-login-notify` (symlink) |
 | Configuration (contains the token) | `/etc/ntfy-send/.env` |
@@ -275,8 +280,8 @@ See [Installation, migration, update and uninstallation](docs/INSTALL.md).
 Run the checks:
 
 ```bash
-bash -n ntfy-send.sh ssh-login-notify.sh install.sh migrate.sh update.sh uninstall.sh scripts/build-release.sh tests/run.sh tests/install.sh tests/migrate.sh tests/channel.sh tests/build-release.sh
-shellcheck ntfy-send.sh ssh-login-notify.sh install.sh migrate.sh update.sh uninstall.sh scripts/build-release.sh tests/run.sh tests/install.sh tests/migrate.sh tests/channel.sh tests/build-release.sh
+bash -n ntfy-send.sh ssh-login-notify.sh bootstrap.sh install.sh migrate.sh update.sh uninstall.sh scripts/build-release.sh tests/run.sh tests/install.sh tests/migrate.sh tests/channel.sh tests/build-release.sh
+shellcheck ntfy-send.sh ssh-login-notify.sh bootstrap.sh install.sh migrate.sh update.sh uninstall.sh scripts/build-release.sh tests/run.sh tests/install.sh tests/migrate.sh tests/channel.sh tests/build-release.sh
 bash tests/run.sh
 bash tests/install.sh
 bash tests/migrate.sh
@@ -290,8 +295,9 @@ needs no network and no real ntfy server. `tests/install.sh` runs
 the installer, updater and uninstaller against temporary paths
 (never the real `/opt` or `/usr/local/bin`), and `tests/migrate.sh`
 runs the migration against a legacy-install fixture in a temporary
-root, and `tests/channel.sh` exercises the stable/dev/pin download
-selection against a mock GitHub API (no network), and
+root, and `tests/channel.sh` exercises the `bootstrap.sh`
+stable/dev/pin download selection against a mock GitHub API
+(no network), and
 `tests/build-release.sh` builds the release artifact into temp
 directories and checks its contents, modes and reproducibility.
 CI runs the same
@@ -301,7 +307,7 @@ checks on every push
 Releases are tag-driven: pushing a tag `v*` (matching `VERSION`)
 triggers the Release workflow, which runs the checks and tests and
 then calls `bash scripts/build-release.sh` to build
-`ntfy-send-<version>.tar.gz` + `SHA256SUMS` before publishing the
+`ntfy-send-<version>.tar.gz` + `bootstrap.sh` + `SHA256SUMS` before publishing the
 GitHub Release. A manual release uses exactly the same build
 script, so both paths produce identical artifacts. See [docs/RELEASING.md](docs/RELEASING.md)
 and [CHANGELOG.md](CHANGELOG.md).
