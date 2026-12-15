@@ -5,6 +5,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.2.1] - 2026-12-15
+
+### Changed
+
+- Maintenance release: neutral wording in the code-guard workflow
+  comment and restored executable bits on the release tooling.
+  No functional changes; `bootstrap.sh` install/update/migrate
+  behave exactly as in 1.2.0.
+
 ## [1.2.0] - 2026-12-15
 
 ### Added
