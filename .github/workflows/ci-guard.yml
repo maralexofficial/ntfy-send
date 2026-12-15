@@ -1,5 +1,5 @@
 # Code-structure guard — upload manually to .github/workflows/ci-guard.yml
-# (Alex replaces CI workflow files himself; snapshot pushes cannot write them.)
+# (Workflow files are uploaded manually; snapshot pushes cannot write them.)
 # Prerequisite in the repo: scripts/guard.py (+ optional guard.json in root).
 # Invoked via python3 explicitly because snapshot pushes strip the +x bit.
 name: Code Guard
