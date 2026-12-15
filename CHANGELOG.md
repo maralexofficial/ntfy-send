@@ -5,6 +5,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- `bootstrap.sh` derives the repository slug from the `origin` of
+  the local git clone it runs in or near (https, ssh and SSH-alias
+  remote forms) when `NTFY_SEND_REPO` is not set, so a fork clone
+  downloads from the fork on both the stable and the dev channel.
+  `NTFY_SEND_REPO` always wins; without a clone, or with an origin
+  that does not parse as `owner/repo`, the documented default
+  `maralexofficial/ntfy-send` is used.
+
 ## [1.2.1] - 2026-12-15
 
 ### Changed

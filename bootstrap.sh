@@ -22,6 +22,13 @@ set -Eeuo pipefail
 # main, unverified. NTFY_SEND_REF / a positional ref in update and
 # migrate mode is the legacy unverified git-ref override.
 #
+# The repository slug comes from NTFY_SEND_REPO when set; otherwise
+# it is derived from the origin of the local git clone bootstrap
+# runs in/near (https, ssh and SSH-alias remote forms), falling back
+# to the documented default maralexofficial/ntfy-send without a
+# clone or with an unparseable origin. The same slug is used for
+# the stable and the dev channel.
+#
 # Selection flags and environment (NTFY_SEND_CHANNEL,
 # NTFY_SEND_VERSION, NTFY_SEND_REPO, NTFY_SEND_REF) are consumed
 # here and never forwarded: the extracted install.sh/update.sh/
@@ -71,7 +78,9 @@ Source selection:
   ref              Legacy positional git ref (update/migrate only),
                    unverified; overrides the channel selection.
 Environment: NTFY_SEND_CHANNEL, NTFY_SEND_VERSION, NTFY_SEND_REPO
-(owner/repo), NTFY_SEND_REF (legacy explicit git ref, unverified).
+(owner/repo; wins over the slug derived from the local clone's
+origin, default maralexofficial/ntfy-send), NTFY_SEND_REF (legacy
+explicit git ref, unverified).
 Selection flags/environment are consumed by bootstrap.sh and are
 not forwarded to the extracted script. Remaining arguments are
 forwarded (update: --allow-downgrade; migrate: --dry-run, --yes).
@@ -86,6 +95,46 @@ EOF
 #   NTFY_SEND_REF    legacy explicit git ref archive, unverified
 # No stable release, a missing asset or a checksum mismatch fails
 # closed: there is never a silent fallback to main.
+# resolve_repo_slug: NTFY_SEND_REPO wins. Otherwise derive owner/repo
+# from the origin URL of the git clone in/near the current directory
+# (https://github.com/owner/repo(.git), git@github.com:owner/repo(.git),
+# git@<ssh-alias>:owner/repo(.git), ssh://git@host/owner/repo(.git)).
+# Without a clone the documented default stays; an unparseable or
+# invalid origin falls back to the default with an info line instead
+# of aborting. The origin URL itself is never printed (it could
+# carry credentials).
+resolve_repo_slug() {
+  [[ -n "${NTFY_SEND_REPO:-}" ]] && return 0
+  command -v git >/dev/null 2>&1 || return 0
+  git rev-parse --is-inside-work-tree >/dev/null 2>&1 || return 0
+  local origin url path slug
+  origin="$(git remote get-url origin 2>/dev/null)" || return 0
+  [[ -n "$origin" ]] || return 0
+  url="${origin%/}"
+  url="${url%.git}"
+  case "$url" in
+    *://*)
+      local rest="${url#*://}"
+      [[ "$rest" == */* ]] || path=""
+      path="${rest#*/}"
+      ;;
+    *:*)
+      path="${url#*:}"
+      ;;
+    *)
+      path=""
+      ;;
+  esac
+  slug="${path#/}"
+  slug="${slug%/}"
+  if [[ "$slug" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ && "$slug" != *".."* ]]; then
+    REPO_SLUG="$slug"
+    info "Repository: $REPO_SLUG (derived from local clone origin; override with NTFY_SEND_REPO)"
+  else
+    info "Could not derive a repository slug from the local clone origin; using default $REPO_SLUG (override with NTFY_SEND_REPO)."
+  fi
+}
+
 validate_source_selection() {
   [[ "$REPO_SLUG" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ && "$REPO_SLUG" != *".."* ]] \
     || fail "Invalid repository slug: $REPO_SLUG (expected owner/repo, set via NTFY_SEND_REPO)"
@@ -242,6 +291,7 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 if [[ -n "$REF_FROM_ARG" ]]; then REF="$REF_FROM_ARG"; fi
+resolve_repo_slug
 validate_source_selection
 
 # shellcheck disable=SC2317 # invoked via the EXIT trap below

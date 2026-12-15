@@ -45,7 +45,12 @@ asset before anything is installed, and then runs
 
 Environment equivalents: `NTFY_SEND_CHANNEL=stable|dev`,
 `NTFY_SEND_VERSION=vX.Y.Z`, and `NTFY_SEND_REPO=owner/repo` for a
-fork. `--version` cannot be combined with `--channel dev`, and
+fork. Without `NTFY_SEND_REPO`, `bootstrap.sh` derives the
+`owner/repo` slug from the `origin` of the git clone it runs in or
+near (https, ssh and SSH-alias remote forms), so a fork clone
+downloads from the fork; without a clone, or with an origin that
+does not parse as `owner/repo`, it uses the documented default
+`maralexofficial/ntfy-send`. `NTFY_SEND_REPO` always wins. `--version` cannot be combined with `--channel dev`, and
 invalid channel/version values are rejected before anything changes.
 
 **Fail-closed:** when no stable release exists, the release has no
@@ -296,7 +301,7 @@ system paths. They are not part of a normal install:
 | `NTFY_SEND_SOURCE_DIR` | Use this directory as the install/update source instead of the local-tree detection (set by `bootstrap.sh` for the extracted payload). |
 | `NTFY_SEND_CHANNEL` | `bootstrap.sh` source channel: `stable` (default, latest stable release, SHA-256 verified) or `dev` (`main`, unverified). Same as `--channel`. |
 | `NTFY_SEND_VERSION` | Pin a stable release `vX.Y.Z` for the `bootstrap.sh` download. Same as `--version`. |
-| `NTFY_SEND_REPO` | GitHub repository slug `owner/repo` for the `bootstrap.sh` download (default `maralexofficial/ntfy-send`). |
+| `NTFY_SEND_REPO` | GitHub repository slug `owner/repo` for the `bootstrap.sh` download. Wins over the slug derived from the local clone's `origin`; without either, the default is `maralexofficial/ntfy-send`. |
 | `NTFY_SEND_REF` | Legacy expert override: git ref for the `bootstrap.sh` download, unverified; overrides the channel selection. |
 | `NTFY_SEND_ALLOW_REINSTALL=true` | Let `install.sh` overwrite an existing install. |
 | `NTFY_SEND_ALLOW_DOWNGRADE=true` | Let `update.sh` downgrade (same as `--allow-downgrade`). |
