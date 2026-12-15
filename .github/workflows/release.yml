@@ -57,6 +57,9 @@ jobs:
           files: |
             dist/ntfy-send-*.tar.gz
             dist/bootstrap.sh
+            dist/install.sh
+            dist/update.sh
+            dist/migrate.sh
             dist/SHA256SUMS
           body_path: dist/RELEASE-NOTES.md
           draft: false
