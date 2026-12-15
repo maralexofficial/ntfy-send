@@ -275,12 +275,13 @@ See [Installation, migration, update and uninstallation](docs/INSTALL.md).
 Run the checks:
 
 ```bash
-bash -n ntfy-send.sh ssh-login-notify.sh install.sh migrate.sh update.sh uninstall.sh tests/run.sh tests/install.sh tests/migrate.sh tests/channel.sh
-shellcheck ntfy-send.sh ssh-login-notify.sh install.sh migrate.sh update.sh uninstall.sh tests/run.sh tests/install.sh tests/migrate.sh tests/channel.sh
+bash -n ntfy-send.sh ssh-login-notify.sh install.sh migrate.sh update.sh uninstall.sh scripts/build-release.sh tests/run.sh tests/install.sh tests/migrate.sh tests/channel.sh tests/build-release.sh
+shellcheck ntfy-send.sh ssh-login-notify.sh install.sh migrate.sh update.sh uninstall.sh scripts/build-release.sh tests/run.sh tests/install.sh tests/migrate.sh tests/channel.sh tests/build-release.sh
 bash tests/run.sh
 bash tests/install.sh
 bash tests/migrate.sh
 bash tests/channel.sh
+bash tests/build-release.sh
 python3 scripts/guard.py .
 ```
 
@@ -290,14 +291,19 @@ the installer, updater and uninstaller against temporary paths
 (never the real `/opt` or `/usr/local/bin`), and `tests/migrate.sh`
 runs the migration against a legacy-install fixture in a temporary
 root, and `tests/channel.sh` exercises the stable/dev/pin download
-selection against a mock GitHub API (no network). CI runs the same
+selection against a mock GitHub API (no network), and
+`tests/build-release.sh` builds the release artifact into temp
+directories and checks its contents, modes and reproducibility.
+CI runs the same
 checks on every push
 (`.github/workflows/ci.yml`).
 
 Releases are tag-driven: pushing a tag `v*` (matching `VERSION`)
-triggers the Release workflow, which runs the checks and tests,
-builds `ntfy-send-<version>.tar.gz` + `SHA256SUMS` and publishes
-the GitHub Release. See [docs/RELEASING.md](docs/RELEASING.md)
+triggers the Release workflow, which runs the checks and tests and
+then calls `bash scripts/build-release.sh` to build
+`ntfy-send-<version>.tar.gz` + `SHA256SUMS` before publishing the
+GitHub Release. A manual release uses exactly the same build
+script, so both paths produce identical artifacts. See [docs/RELEASING.md](docs/RELEASING.md)
 and [CHANGELOG.md](CHANGELOG.md).
 
 ## Documentation

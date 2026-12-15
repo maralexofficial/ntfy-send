@@ -5,6 +5,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- `scripts/build-release.sh`: the single release build for the
+  workflow and manual releases. Verifies tag/`VERSION`/`CHANGELOG.md`
+  agreement, builds the tarball from an explicit runtime allowlist
+  (files in the tarball root, normalized modes, reproducible bytes),
+  writes `SHA256SUMS` and extracts `RELEASE-NOTES.md` from the
+  changelog. `tests/build-release.sh` covers it hermetically.
+
 ## [1.1.1] - 2026-12-14
 
 ### Fixed
