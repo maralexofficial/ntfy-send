@@ -2,7 +2,9 @@ name: Release
 
 # Creates a GitHub Release (with artifacts) when a version tag is pushed.
 # Tagging is the release trigger: see docs/RELEASING.md.
-# Example: git tag v1.0.0 && git push origin v1.0.0
+# The artifacts are built by scripts/build-release.sh - the same
+# script a manual release uses, so both paths produce identical
+# artifacts. Example: git tag v1.1.1 && git push origin v1.1.1
 on:
   push:
     tags:
@@ -19,24 +21,17 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
-      - name: Check tag matches VERSION
-        run: |
-          TAG="${GITHUB_REF_NAME#v}"
-          VERSION="$(cat VERSION)"
-          if [ "$TAG" != "$VERSION" ]; then
-            echo "Tag $GITHUB_REF_NAME does not match VERSION $VERSION." >&2
-            exit 1
-          fi
-          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
-
       - name: Check Bash syntax
-        run: bash -n ntfy-send.sh ssh-login-notify.sh install.sh migrate.sh update.sh uninstall.sh tests/run.sh tests/install.sh tests/migrate.sh tests/channel.sh
+        run: bash -n ntfy-send.sh ssh-login-notify.sh bootstrap.sh install.sh migrate.sh update.sh uninstall.sh scripts/build-release.sh tests/run.sh tests/install.sh tests/migrate.sh tests/channel.sh tests/build-release.sh
 
       - name: Run ShellCheck
         uses: ludeeus/action-shellcheck@2.0.0
         with:
           scandir: .
           ignore_paths: .git
+
+      - name: Run code guard
+        run: python3 scripts/guard.py .
 
       - name: Run tests (mock curl, no network)
         run: bash tests/run.sh
@@ -50,23 +45,19 @@ jobs:
       - name: Run channel tests (mock GitHub API, no network)
         run: bash tests/channel.sh
 
+      - name: Run release-build tests (temp output, no network)
+        run: bash tests/build-release.sh
+
       - name: Build artifacts
-        run: |
-          mkdir -p dist
-          tar --owner=0 --group=0 -czf "dist/ntfy-send-${VERSION}.tar.gz" \
-            ntfy-send.sh ssh-login-notify.sh install.sh migrate.sh update.sh uninstall.sh \
-            README.md LICENSE CHANGELOG.md VERSION .env.example docs \
-            guard.json scripts/guard.py
-          cd dist
-          sha256sum "ntfy-send-${VERSION}.tar.gz" > SHA256SUMS
-          ls -l
+        run: bash scripts/build-release.sh --tag "$GITHUB_REF_NAME" --output-dir dist
 
       - name: Create release
         uses: softprops/action-gh-release@v2
         with:
           files: |
             dist/ntfy-send-*.tar.gz
+            dist/bootstrap.sh
             dist/SHA256SUMS
-          generate_release_notes: true
+          body_path: dist/RELEASE-NOTES.md
           draft: false
           prerelease: false
