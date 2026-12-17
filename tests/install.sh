@@ -12,14 +12,7 @@
 
 set -u
 cd "$(dirname "$0")/.." || exit 1
-CURRENT_VERSION="$(tr -d '[:space:]' < VERSION)"
-
-PASS=0
-FAIL=0
-FAILED_TESTS=()
-
-TMP="$(mktemp -d)"
-trap 'rm -rf "$TMP"' EXIT
+. tests/lib/harness.sh
 
 ROOT="$TMP/root"
 export NTFY_SEND_ROOT="$ROOT"
@@ -29,53 +22,6 @@ INSTALL_DIR="$ROOT/opt/ntfy-send"
 BIN_DIR="$ROOT/usr/local/bin"
 CONFIG_DIR="$ROOT/etc/ntfy-send"
 CONFIG_FILE="$CONFIG_DIR/.env"
-
-ok() {
-  PASS=$((PASS + 1))
-  echo "PASS: $1"
-}
-
-not_ok() {
-  FAIL=$((FAIL + 1))
-  FAILED_TESTS+=("$1")
-  echo "FAIL: $1" >&2
-}
-
-assert_eq() {
-  # assert_eq <name> <expected> <actual>
-  if [[ "$2" == "$3" ]]; then ok "$1"; else
-    not_ok "$1 (expected: [$2], got: [$3])"
-  fi
-}
-
-assert_contains() {
-  # assert_contains <name> <needle> <haystack>
-  if [[ "$3" == *"$2"* ]]; then ok "$1"; else
-    not_ok "$1 (missing: [$2] in [$3])"
-  fi
-}
-
-assert_file() {
-  # assert_file <name> <path>
-  if [[ -f "$2" ]]; then ok "$1"; else not_ok "$1 (missing file: $2)"; fi
-}
-
-assert_no_file() {
-  if [[ ! -e "$2" ]]; then ok "$1"; else not_ok "$1 (unexpected file: $2)"; fi
-}
-
-assert_exec() {
-  if [[ -x "$2" ]]; then ok "$1"; else not_ok "$1 (not executable: $2)"; fi
-}
-
-assert_mode() {
-  # assert_mode <name> <expected-octal> <path>
-  local actual=""
-  actual="$(stat -c %a "$3" 2>/dev/null || echo MISSING)"
-  if [[ "$actual" == "$2" ]]; then ok "$1"; else
-    not_ok "$1 (expected mode $2, got $actual for $3)"
-  fi
-}
 
 # --- 1. update.sh without an install refuses ----------------------------
 OUT="$(bash update.sh </dev/null 2>&1)"
@@ -89,6 +35,10 @@ EXIT=$?
 assert_eq "install: exit 0" "0" "$EXIT"
 assert_file "install: ntfy-send.sh installed" "$INSTALL_DIR/ntfy-send.sh"
 assert_file "install: ssh-login-notify.sh installed" "$INSTALL_DIR/ssh-login-notify.sh"
+for lib_file in help.sh validate.sh config.sh args.sh send.sh; do
+  assert_file "install: lib/$lib_file installed" "$INSTALL_DIR/lib/$lib_file"
+  assert_mode "install: lib/$lib_file mode 0644" "644" "$INSTALL_DIR/lib/$lib_file"
+done
 assert_file "install: VERSION installed" "$INSTALL_DIR/VERSION"
 assert_file "install: marker installed" "$INSTALL_DIR/.ntfy-send-install"
 assert_eq "install: marker content" "ntfy-send:system:v1" "$(head -n 1 "$INSTALL_DIR/.ntfy-send-install")"
@@ -146,6 +96,7 @@ assert_contains "update newer: .env preserved" "tk_kept_token" "$(cat "$CONFIG_F
 BACKUP_DIR="$(find "$INSTALL_DIR/backup" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | head -n 1)"
 if [[ -n "$BACKUP_DIR" ]]; then ok "update newer: backup dir created"; else not_ok "update newer: backup dir created"; fi
 assert_file "update newer: backup has old ntfy-send.sh" "$BACKUP_DIR/ntfy-send.sh"
+assert_file "update newer: backup has old lib/send.sh" "$BACKUP_DIR/lib/send.sh"
 assert_contains "update newer: backup has old .env" "tk_kept_token" "$(cat "$BACKUP_DIR/.env" 2>/dev/null || true)"
 
 # --- 6. Downgrade guard ---------------------------------------------------
@@ -170,6 +121,7 @@ OUT="$(bash "$INSTALL_DIR/uninstall.sh" </dev/null 2>&1)"
 EXIT=$?
 assert_eq "uninstall: exit 0" "0" "$EXIT"
 assert_no_file "uninstall: ntfy-send.sh removed" "$INSTALL_DIR/ntfy-send.sh"
+assert_no_file "uninstall: lib removed" "$INSTALL_DIR/lib"
 assert_no_file "uninstall: symlink removed" "$BIN_DIR/ntfy-send"
 assert_no_file "uninstall: ssh symlink removed" "$BIN_DIR/ssh-login-notify"
 assert_file "uninstall: .env kept" "$CONFIG_FILE"
@@ -201,11 +153,41 @@ assert_file "purge without --yes: nothing removed" "$INSTALL_DIR/ntfy-send.sh"
 # Clean up (purge for real so the temp dir is empty for the trap).
 bash "$INSTALL_DIR/uninstall.sh" --purge --yes >/dev/null 2>&1 || true
 
-# --- Summary ----------------------------------------------------------------
-echo
-echo "Tests: $PASS passed, $FAIL failed."
-if [[ "$FAIL" -gt 0 ]]; then
-  echo "Failed: ${FAILED_TESTS[*]}" >&2
-  exit 1
-fi
-exit 0
+# --- 11. Rollback to a pre-lib (1.2.x-style) source and back -------------
+# The legacy source is a standalone ntfy-send.sh without lib/, like
+# 1.2.x: the new updater must remove lib/ (backed up), the old
+# script must work, and updating back must reinstall lib/.
+bash install.sh >/dev/null 2>&1
+assert_file "rollback setup: lib installed" "$INSTALL_DIR/lib/args.sh"
+LEGACY_SOURCE="$TMP/legacy-source"
+cp -a . "$LEGACY_SOURCE"
+rm -rf "$LEGACY_SOURCE/.git" "$LEGACY_SOURCE/lib"
+cat > "$LEGACY_SOURCE/ntfy-send.sh" <<'LEGACY_EOF'
+#!/bin/bash
+# standalone pre-lib ntfy-send (test fixture)
+case "${1:-}" in
+  -v|--version) echo "ntfy-send $(tr -d '[:space:]' < "$(dirname "$(readlink -f "$0")")/VERSION")" ;;
+  --dry-run) echo "POST legacy dry-run: $2" ;;
+  *) echo "legacy send: $*" ;;
+esac
+LEGACY_EOF
+chmod 0755 "$LEGACY_SOURCE/ntfy-send.sh"
+printf '%s\n' '1.2.0' > "$LEGACY_SOURCE/VERSION"
+OUT="$(NTFY_SEND_SOURCE_DIR="$LEGACY_SOURCE" bash "$INSTALL_DIR/update.sh" --allow-downgrade </dev/null 2>&1)"
+EXIT=$?
+assert_eq "rollback to pre-lib: exit 0" "0" "$EXIT"
+assert_eq "rollback to pre-lib: version" "1.2.0" "$(tr -d '[:space:]' < "$INSTALL_DIR/VERSION")"
+assert_no_file "rollback to pre-lib: lib removed, no leftovers" "$INSTALL_DIR/lib"
+assert_eq "rollback to pre-lib: --version via symlink" "ntfy-send 1.2.0" "$("$BIN_DIR/ntfy-send" --version 2>/dev/null)"
+ROLLBACK_BACKUP="$(find "$INSTALL_DIR/backup" -mindepth 2 -maxdepth 2 -type d -name lib 2>/dev/null | head -n 1)"
+if [[ -n "$ROLLBACK_BACKUP" ]]; then ok "rollback to pre-lib: lib in backup"; else not_ok "rollback to pre-lib: lib in backup"; fi
+OUT="$(NTFY_SEND_SOURCE_DIR="$PWD" bash "$INSTALL_DIR/update.sh" </dev/null 2>&1)"
+EXIT=$?
+assert_eq "update from pre-lib: exit 0" "0" "$EXIT"
+assert_file "update from pre-lib: lib installed again" "$INSTALL_DIR/lib/send.sh"
+OUT="$(NTFY_ENV_FILE="$CONFIG_FILE" "$BIN_DIR/ntfy-send" --dry-run "back on lib" 2>&1)"
+EXIT=$?
+assert_eq "update from pre-lib: --dry-run via symlink exit 0" "0" "$EXIT"
+bash "$INSTALL_DIR/uninstall.sh" --purge --yes >/dev/null 2>&1 || true
+
+harness_summary

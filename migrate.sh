@@ -20,7 +20,8 @@ set -uo pipefail
 #   /etc/ntfy-send/.env
 #   session optional pam_exec.so /usr/bin/ssh-login-notify
 # Canonical layout:
-#   /opt/ntfy-send/, symlinks in /usr/local/bin/,
+#   /opt/ntfy-send/ (including lib/, which ntfy-send.sh sources),
+#   symlinks in /usr/local/bin/,
 #   /etc/ntfy-send/.env (preserved byte-for-byte, mode 0600)
 #
 # Usage: bash migrate.sh [--dry-run] [--yes]
@@ -153,7 +154,7 @@ looks_like_ours() {
   case "$kind" in
     ntfy-send)
       grep -Eq 'DEFAULT_TOPIC|NTFY_ENV_FILE|/etc/ntfy-send' "$path" \
-        && grep -Eq 'curl|Authorization: Bearer' "$path" ;;
+        && grep -Eq 'curl|Authorization: Bearer|lib/(help|send)\.sh' "$path" ;;
     ssh-login-notify)
       grep -Eq 'PAM_TYPE|PAM_USER' "$path" \
         && grep -Eq 'ntfy-send|ssh' "$path" ;;
@@ -187,7 +188,13 @@ if [[ "$OLD_NTFY_PRESENT" == "true" || "$OLD_SSH_PRESENT" == "true" || "$PAM_OLD
 fi
 
 # Entry path 1: already migrated (canonical install, nothing legacy left).
-if marker_valid && canonical_symlinks_ok && [[ "$LEGACY_FOUND" != "true" ]]; then
+libs_present() {
+  local lib_file
+  for lib_file in help.sh validate.sh config.sh args.sh send.sh; do
+    [[ -f "$INSTALL_DIR/lib/$lib_file" ]] || return 1
+  done
+}
+if marker_valid && canonical_symlinks_ok && libs_present && [[ "$LEGACY_FOUND" != "true" ]]; then
   success "ntfy-send is already migrated: $INSTALL_DIR with symlinks in $BIN_DIR. Nothing changed."
   exit 0
 fi
@@ -195,7 +202,7 @@ fi
 # Entry path 2: no legacy installation to migrate.
 if [[ "$LEGACY_FOUND" != "true" ]]; then
   if marker_valid; then
-    fail "No legacy installation found, but a canonical installation exists at $INSTALL_DIR with missing or wrong symlinks. Run update.sh to repair/update it; migrate.sh changes nothing."
+    fail "No legacy installation found, but a canonical installation exists at $INSTALL_DIR with missing or wrong symlinks or libraries. Run update.sh to repair/update it (or reinstall with NTFY_SEND_ALLOW_REINSTALL=true); migrate.sh changes nothing."
   fi
   fail "No legacy ntfy-send installation found (looked for $OLD_NTFY, $OLD_SSH and a legacy PAM line in $PAM_FILE). For a fresh installation run install.sh instead: curl -fsSL https://github.com/maralexofficial/ntfy-send/releases/latest/download/bootstrap.sh | sudo bash -s -- install"
 fi
@@ -210,7 +217,7 @@ if [[ -d "$INSTALL_DIR" ]] && ! marker_valid; then
     [[ -e "$entry" ]] || continue
     case "${entry##*/}" in
       .|..) continue ;;
-      ntfy-send.sh|ssh-login-notify.sh|bootstrap.sh|install.sh|update.sh|uninstall.sh|migrate.sh|VERSION|.env.example|.ntfy-send-install|backup) ;;
+      ntfy-send.sh|ssh-login-notify.sh|bootstrap.sh|install.sh|update.sh|uninstall.sh|migrate.sh|VERSION|.env.example|.ntfy-send-install|backup|lib) ;;
       *) fail "Refusing to migrate into a non-ntfy-send directory: $INSTALL_DIR (unexpected entry: ${entry##*/}). Nothing changed." ;;
     esac
   done
@@ -296,7 +303,7 @@ fi
 if [[ -z "$SOURCE_ROOT" ]]; then
   fail "No local ntfy-send tree found next to migrate.sh. migrate.sh is local-tree only; for online migration use bootstrap.sh: curl -fsSL https://github.com/maralexofficial/ntfy-send/releases/latest/download/bootstrap.sh | sudo bash -s -- migrate --yes. Nothing was changed."
 fi
-for required in ntfy-send.sh ssh-login-notify.sh .env.example VERSION bootstrap.sh install.sh update.sh uninstall.sh migrate.sh; do
+for required in ntfy-send.sh lib/help.sh lib/validate.sh lib/config.sh lib/args.sh lib/send.sh ssh-login-notify.sh .env.example VERSION bootstrap.sh install.sh update.sh uninstall.sh migrate.sh; do
   [[ -f "$SOURCE_ROOT/$required" ]] || fail "Required file missing in source: $required. Nothing was changed."
 done
 NEW_VERSION="$(tr -d '[:space:]' < "$SOURCE_ROOT/VERSION")"

@@ -7,6 +7,36 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- `ntfy-send.sh` split by responsibility: the entrypoint (101 lines)
+  resolves the real script path (symlink, PATH, clone, extracted
+  tarball), answers `--version` without configuration, and sources
+  `lib/help.sh`, `lib/validate.sh`, `lib/config.sh`, `lib/args.sh`
+  and `lib/send.sh`. CLI flags, help text, env parsing as data,
+  validation, `--dry-run` with redacted token, stdin message, exit
+  codes and error texts are unchanged. **Breaking (manual copies):**
+  `lib/` belongs to the installation and must stay next to
+  `ntfy-send.sh`; copying the script on its own no longer works and
+  fails with a clear "library not found" error. `install.sh`,
+  `update.sh`, `migrate.sh` and `uninstall.sh` install, back up and
+  remove `lib/` with the other program files; updating from 1.2.x
+  installs `lib/`, rolling back to 1.2.x removes it again (kept in
+  the update backup). The release tarball ships `lib/` (mode
+  `0644`); `bootstrap.sh` and the script assets are unchanged.
+  `ntfy-send.sh` is no longer on the code-guard allowlist.
+
+
+- Test suites share one harness (`tests/lib/harness.sh`: counters,
+  temp dir, assert helpers, summary) instead of five copies, and
+  the `run`/`channel` sections moved to topic files under
+  `tests/run/` and `tests/channel/`, sourced in order by the
+  unchanged entry points `bash tests/run.sh` and
+  `bash tests/channel.sh`. Test counts and output are unchanged.
+  Code-guard thresholds tightened to warn 250 / fail 400 lines
+  with the duplicate cap lowered 14 -> 0; the single-file installer
+  entry points (`bootstrap.sh`, `install.sh`, `update.sh`,
+  `migrate.sh`) are allowlisted with reason and expiry in
+  `guard.json`.
+
 - `bootstrap.sh` derives the repository slug from the `origin` of
   the local git clone it runs in or near (https, ssh and SSH-alias
   remote forms) when `NTFY_SEND_REPO` is not set, so a fork clone

@@ -90,7 +90,10 @@ cd ntfy-send
 sudo bash install.sh
 ```
 
-`install.sh` copies the program files to `/opt/ntfy-send/`, links
+`install.sh` copies the program files (including `lib/`, the
+libraries `ntfy-send.sh` sources — they belong to the installation,
+so copying `ntfy-send.sh` on its own is not a supported install)
+to `/opt/ntfy-send/`, links
 them into `/usr/local/bin/`, creates `/etc/ntfy-send/.env` from
 `.env.example` only when it does not exist yet, and verifies the
 install with `--version` and `--dry-run`. Re-running it over an
@@ -134,7 +137,7 @@ uninstallation](docs/INSTALL.md).
 
 | Purpose | Canonical path |
 |---|---|
-| Program files | `/opt/ntfy-send/` (`ntfy-send.sh`, `ssh-login-notify.sh`, `bootstrap.sh`, `install.sh`, `migrate.sh`, `update.sh`, `uninstall.sh`, `VERSION`) |
+| Program files | `/opt/ntfy-send/` (`ntfy-send.sh`, `lib/*.sh`, `ssh-login-notify.sh`, `bootstrap.sh`, `install.sh`, `migrate.sh`, `update.sh`, `uninstall.sh`, `VERSION`) |
 | `ntfy-send` command | `/usr/local/bin/ntfy-send` (symlink) |
 | `ssh-login-notify` command | `/usr/local/bin/ssh-login-notify` (symlink) |
 | Configuration (contains the token) | `/etc/ntfy-send/.env` |
@@ -260,16 +263,16 @@ See [SSH login notifications](docs/SSH.md).
 ## Uninstallation
 
 ```bash
-sudo /opt/ntfy-send/uninstall.sh
+sudo bash /opt/ntfy-send/uninstall.sh
 ```
 
-This removes the program files and the symlinks and keeps
+This removes the program files (including `lib/`) and the symlinks and keeps
 `/etc/ntfy-send/.env` and the backups, so a later reinstall works
 without re-entering the token. For a full removal (configuration
 and backups included):
 
 ```bash
-sudo /opt/ntfy-send/uninstall.sh --purge --yes
+sudo bash /opt/ntfy-send/uninstall.sh --purge --yes
 ```
 
 Then remove the `pam_exec.so` line from `/etc/pam.d/sshd` again.
@@ -280,8 +283,8 @@ See [Installation, migration, update and uninstallation](docs/INSTALL.md).
 Run the checks:
 
 ```bash
-bash -n ntfy-send.sh ssh-login-notify.sh bootstrap.sh install.sh migrate.sh update.sh uninstall.sh scripts/build-release.sh tests/run.sh tests/install.sh tests/migrate.sh tests/channel.sh tests/build-release.sh
-shellcheck ntfy-send.sh ssh-login-notify.sh bootstrap.sh install.sh migrate.sh update.sh uninstall.sh scripts/build-release.sh tests/run.sh tests/install.sh tests/migrate.sh tests/channel.sh tests/build-release.sh
+bash -n ntfy-send.sh lib/*.sh ssh-login-notify.sh bootstrap.sh install.sh migrate.sh update.sh uninstall.sh scripts/build-release.sh tests/run.sh tests/install.sh tests/migrate.sh tests/channel.sh tests/build-release.sh tests/lib/harness.sh tests/run/*.sh tests/channel/*.sh
+shellcheck ntfy-send.sh lib/*.sh ssh-login-notify.sh bootstrap.sh install.sh migrate.sh update.sh uninstall.sh scripts/build-release.sh tests/run.sh tests/install.sh tests/migrate.sh tests/channel.sh tests/build-release.sh tests/lib/harness.sh tests/run/*.sh tests/channel/*.sh
 bash tests/run.sh
 bash tests/install.sh
 bash tests/migrate.sh
@@ -300,7 +303,11 @@ stable/dev/pin download selection against a mock GitHub API
 (no network), and
 `tests/build-release.sh` builds the release artifact into temp
 directories and checks its contents, modes and reproducibility.
-CI runs the same
+All suites share one harness (`tests/lib/harness.sh`); the
+`run` and `channel` sections live in `tests/run/<topic>.sh` and
+`tests/channel/<topic>.sh` and are sourced by their entry points
+in order, so `bash tests/run.sh` and `bash tests/channel.sh`
+still run the complete suites. CI runs the same
 checks on every push
 (`.github/workflows/ci.yml`).
 

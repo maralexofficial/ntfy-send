@@ -3,7 +3,8 @@ set -Eeuo pipefail
 
 # ntfy-send uninstaller.
 #
-# Default (no flags): removes the program files under /opt/ntfy-send and
+# Default (no flags): removes the program files (including lib/)
+# under /opt/ntfy-send and
 # the symlinks in /usr/local/bin. The configuration /etc/ntfy-send/.env
 # and any backups under /opt/ntfy-send/backup/ are KEPT, so a later
 # reinstall keeps working without re-entering the token.
@@ -106,6 +107,17 @@ for installed_file in ntfy-send.sh ssh-login-notify.sh bootstrap.sh install.sh u
   rm -f -- "$INSTALL_DIR/$installed_file"
 done
 rm -f -- "$INSTALL_DIR/uninstall.sh"
+# Libraries belong to the installation. Only the known files are
+# removed; a foreign file in lib/ keeps the directory (and with it
+# the install directory) in place, like a kept backup does.
+if [[ -L "$INSTALL_DIR/lib" ]]; then
+  rm -f -- "$INSTALL_DIR/lib"
+elif [[ -d "$INSTALL_DIR/lib" ]]; then
+  for lib_file in help.sh validate.sh config.sh args.sh send.sh; do
+    rm -f -- "$INSTALL_DIR/lib/$lib_file"
+  done
+  rmdir "$INSTALL_DIR/lib" 2>/dev/null || true
+fi
 
 if [[ "$PURGE" == "true" ]]; then
   rm -rf -- "$INSTALL_DIR"

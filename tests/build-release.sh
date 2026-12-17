@@ -11,26 +11,7 @@
 
 set -u
 cd "$(dirname "$0")/.." || exit 1
-CURRENT_VERSION="$(tr -d '[:space:]' < VERSION)"
-
-PASS=0
-FAIL=0
-FAILED_TESTS=()
-
-TMP="$(mktemp -d)"
-trap 'rm -rf "$TMP"' EXIT
-
-ok() { PASS=$((PASS + 1)); echo "PASS: $1"; }
-not_ok() { FAIL=$((FAIL + 1)); FAILED_TESTS+=("$1"); echo "FAIL: $1" >&2; }
-assert_eq() {
-  if [[ "$2" == "$3" ]]; then ok "$1"; else not_ok "$1 (expected: [$2], got: [$3])"; fi
-}
-assert_contains() {
-  if [[ "$3" == *"$2"* ]]; then ok "$1"; else not_ok "$1 (missing: [$2] in [$3])"; fi
-}
-assert_file() {
-  if [[ -f "$2" ]]; then ok "$1"; else not_ok "$1 (missing file: $2)"; fi
-}
+. tests/lib/harness.sh
 
 # --- 1. --check-only passes for the current version --------------------
 OUT="$(bash scripts/build-release.sh --check-only --tag "v$CURRENT_VERSION" 2>&1)"
@@ -76,7 +57,8 @@ fi
 LISTING="$(tar -tzf "$TMP/dist1/$ASSET")"
 for expected in VERSION ntfy-send.sh ssh-login-notify.sh bootstrap.sh install.sh \
   migrate.sh update.sh uninstall.sh README.md LICENSE CHANGELOG.md \
-  .env.example guard.json scripts/guard.py docs/INSTALL.md; do
+  .env.example guard.json scripts/guard.py docs/INSTALL.md \
+  lib/help.sh lib/validate.sh lib/config.sh lib/args.sh lib/send.sh; do
   if printf '%s\n' "$LISTING" | grep -Fxq "$expected"; then
     ok "tarball contains $expected"
   else
@@ -108,6 +90,13 @@ for entrypoint in ntfy-send.sh ssh-login-notify.sh bootstrap.sh install.sh \
     not_ok "tarball: $entrypoint is 0755"
   fi
 done
+for lib_file in lib/help.sh lib/validate.sh lib/config.sh lib/args.sh lib/send.sh; do
+  if printf '%s\n' "$VERBOSE" | grep -E "^-rw-r--r-- .* $lib_file\$" >/dev/null; then
+    ok "tarball: $lib_file is 0644"
+  else
+    not_ok "tarball: $lib_file is 0644"
+  fi
+done
 if printf '%s\n' "$VERBOSE" | grep -E "^-rw-r--r-- .* VERSION\$" >/dev/null; then
   ok "tarball: VERSION is 0644"
 else
@@ -131,9 +120,4 @@ HASH1="$(sha256sum "$TMP/dist1/$ASSET" | awk '{print $1}')"
 HASH2="$(sha256sum "$TMP/dist2/$ASSET" | awk '{print $1}')"
 assert_eq "reproducible: identical tarball hash" "$HASH1" "$HASH2"
 
-echo
-echo "Tests: $PASS passed, $FAIL failed."
-if [[ "$FAIL" -ne 0 ]]; then
-  printf 'Failed: %s\n' "${FAILED_TESTS[*]}" >&2
-  exit 1
-fi
+harness_summary

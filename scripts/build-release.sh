@@ -9,7 +9,8 @@ set -Eeuo pipefail
 # tree and SOURCE_DATE_EPOCH always produce the same bytes (sorted
 # entries, owner/group 0:0, fixed mtime, gzip -n, normalized modes).
 #
-# Layout: files live in the tarball ROOT (no top-level directory).
+# Layout: files live in the tarball ROOT (no top-level directory);
+# lib/ (libraries ntfy-send.sh sources) and docs/ are subdirectories.
 # bootstrap.sh (and already released installers) extract the
 # release payload without --strip-components and expect VERSION in
 # the root, so this layout must not change. bootstrap.sh (the online
@@ -95,6 +96,7 @@ ALLOWLIST_FILES=(
 )
 ALLOWLIST_DIRS=(
     docs
+    lib
 )
 ENTRYPOINTS=(
     bootstrap.sh
@@ -120,6 +122,11 @@ done
 for entrypoint in "${ENTRYPOINTS[@]}"; do
     [[ -f "$ROOT_DIR/$entrypoint" ]] \
         || fail "Release entrypoint is missing: $entrypoint"
+done
+# ntfy-send.sh sources lib/*.sh (mode 0644 in the tarball).
+for lib_file in lib/help.sh lib/validate.sh lib/config.sh lib/args.sh lib/send.sh; do
+    [[ -f "$ROOT_DIR/$lib_file" && ! -L "$ROOT_DIR/$lib_file" ]] \
+        || fail "Allowlisted release library is missing or a symlink: $lib_file"
 done
 
 # Release notes come from the CHANGELOG section for this version.

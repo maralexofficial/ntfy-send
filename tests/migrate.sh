@@ -13,41 +13,8 @@
 
 set -u
 cd "$(dirname "$0")/.." || exit 1
+. tests/lib/harness.sh
 SOURCE_DIR="$PWD"
-CURRENT_VERSION="$(tr -d '[:space:]' < VERSION)"
-
-PASS=0
-FAIL=0
-FAILED_TESTS=()
-
-TMP="$(mktemp -d)"
-trap 'rm -rf "$TMP"' EXIT
-
-ok() { PASS=$((PASS + 1)); echo "PASS: $1"; }
-not_ok() { FAIL=$((FAIL + 1)); FAILED_TESTS+=("$1"); echo "FAIL: $1" >&2; }
-assert_eq() {
-  if [[ "$2" == "$3" ]]; then ok "$1"; else not_ok "$1 (expected: [$2], got: [$3])"; fi
-}
-assert_contains() {
-  if [[ "$3" == *"$2"* ]]; then ok "$1"; else not_ok "$1 (missing: [$2] in [$3])"; fi
-}
-assert_file() {
-  if [[ -f "$2" ]]; then ok "$1"; else not_ok "$1 (missing file: $2)"; fi
-}
-assert_no_file() {
-  if [[ ! -e "$2" && ! -L "$2" ]]; then ok "$1"; else not_ok "$1 (unexpected file: $2)"; fi
-}
-assert_exec() {
-  if [[ -x "$2" ]]; then ok "$1"; else not_ok "$1 (not executable: $2)"; fi
-}
-assert_mode() {
-  local actual=""
-  actual="$(stat -c %a "$3" 2>/dev/null || echo MISSING)"
-  if [[ "$actual" == "$2" ]]; then ok "$1"; else not_ok "$1 (expected mode $2, got $actual for $3)"; fi
-}
-assert_same_file() {
-  if cmp -s "$2" "$3"; then ok "$1"; else not_ok "$1 (files differ: $2 vs $3)"; fi
-}
 
 # Build a legacy installation under $1 (a temp root):
 #   usr/bin/ntfy-send, usr/bin/ssh-login-notify (old markers),
@@ -162,6 +129,9 @@ assert_eq "migrate: --dry-run via installed symlink exit 0" "0" "$EXIT2"
 assert_contains "migrate: --dry-run uses preserved topic" "legacy-topic" "$OUT2"
 assert_exec "migrate: ssh-login-notify executable via symlink" "$ROOT/usr/local/bin/ssh-login-notify"
 assert_file "migrate: migrate.sh installed" "$ROOT/opt/ntfy-send/migrate.sh"
+for lib_file in help.sh validate.sh config.sh args.sh send.sh; do
+  assert_file "migrate: lib/$lib_file installed" "$ROOT/opt/ntfy-send/lib/$lib_file"
+done
 assert_exec "migrate: installed migrate.sh executable" "$ROOT/opt/ntfy-send/migrate.sh"
 # .env preserved byte-for-byte, mode tightened to 0600.
 assert_same_file "migrate: .env preserved byte-for-byte" "$TMP/ok-env.expected" "$ROOT/etc/ntfy-send/.env"
@@ -289,10 +259,4 @@ assert_eq "piped script migrate: --version via installed symlink" "ntfy-send $CU
   "$("$ROOT/usr/local/bin/ntfy-send" --version 2>/dev/null)"
 assert_no_file "piped script migrate: old files moved" "$ROOT/usr/bin/ntfy-send"
 
-echo
-echo "Tests: $PASS passed, $FAIL failed."
-if [[ "$FAIL" -gt 0 ]]; then
-  echo "Failed: ${FAILED_TESTS[*]}" >&2
-  exit 1
-fi
-exit 0
+harness_summary

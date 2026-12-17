@@ -71,6 +71,7 @@ may contain any text, including newlines.
 | Path | Recommended owner / mode |
 |---|---|
 | `/opt/ntfy-send/*.sh` | `root:root`, `0755` |
+| `/opt/ntfy-send/lib/*.sh` | `root:root`, `0644` (sourced by `ntfy-send.sh`, never executed directly; writable only by root, like the entrypoint) |
 | `/usr/local/bin/ntfy-send`, `/usr/local/bin/ssh-login-notify` | symlinks to `/opt/ntfy-send/` |
 | `/etc/ntfy-send/.env` | `root:root`, `0600` |
 | `/etc/ntfy-send/` | `root:root`, `0700` |

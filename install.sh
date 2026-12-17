@@ -4,9 +4,11 @@ set -Eeuo pipefail
 # ntfy-send installer.
 #
 # Installs ntfy-send system-wide:
-#   program files  /opt/ntfy-send/ (ntfy-send.sh, ssh-login-notify.sh,
-#                  bootstrap.sh, install.sh, update.sh, uninstall.sh,
-#                  migrate.sh, VERSION)
+#   program files  /opt/ntfy-send/ (ntfy-send.sh, lib/*.sh,
+#                  ssh-login-notify.sh, bootstrap.sh, install.sh,
+#                  update.sh, uninstall.sh, migrate.sh, VERSION)
+#                  lib/ belongs to the installation: ntfy-send.sh
+#                  sources lib/*.sh next to the real script.
 #   symlinks       /usr/local/bin/ntfy-send,
 #                  /usr/local/bin/ssh-login-notify
 #   configuration  /etc/ntfy-send/.env (0600, created from .env.example
@@ -121,7 +123,7 @@ if [[ -z "$SOURCE_ROOT" ]]; then
   fail "No local ntfy-send tree found next to install.sh. install.sh is local-tree only; for online installation use bootstrap.sh: curl -fsSL https://github.com/maralexofficial/ntfy-send/releases/latest/download/bootstrap.sh | sudo bash -s -- install"
 fi
 
-for required in ntfy-send.sh ssh-login-notify.sh .env.example VERSION bootstrap.sh install.sh update.sh uninstall.sh migrate.sh; do
+for required in ntfy-send.sh lib/help.sh lib/validate.sh lib/config.sh lib/args.sh lib/send.sh ssh-login-notify.sh .env.example VERSION bootstrap.sh install.sh update.sh uninstall.sh migrate.sh; do
   [[ -f "$SOURCE_ROOT/$required" ]] || fail "Required file missing in source: $required"
 done
 [[ -x "$SOURCE_ROOT/ntfy-send.sh" ]] || fail "ntfy-send.sh is not executable in the source."
@@ -150,10 +152,23 @@ elif [[ -d "$INSTALL_DIR" ]]; then
     [[ -e "$entry" ]] || continue
     case "${entry##*/}" in
       .|..) continue ;;
-      ntfy-send.sh|ssh-login-notify.sh|bootstrap.sh|install.sh|update.sh|uninstall.sh|migrate.sh|VERSION|.env.example|.ntfy-send-install|backup) ;;
+      ntfy-send.sh|ssh-login-notify.sh|bootstrap.sh|install.sh|update.sh|uninstall.sh|migrate.sh|VERSION|.env.example|.ntfy-send-install|backup|lib) ;;
       *) fail "Refusing to adopt a non-ntfy-send directory: $INSTALL_DIR (unexpected entry: ${entry##*/})" ;;
     esac
   done
+fi
+
+if [[ -e "$INSTALL_DIR/lib" || -L "$INSTALL_DIR/lib" ]]; then
+  [[ -d "$INSTALL_DIR/lib" && ! -L "$INSTALL_DIR/lib" ]] || fail "Refusing a symlinked or non-directory lib path: $INSTALL_DIR/lib"
+  if [[ ! -f "$MARKER" ]]; then
+    for entry in "$INSTALL_DIR/lib"/* "$INSTALL_DIR/lib"/.*; do
+      [[ -e "$entry" ]] || continue
+      case "${entry##*/}" in
+        .|..|help.sh|validate.sh|config.sh|args.sh|send.sh) ;;
+        *) fail "Refusing to adopt a non-ntfy-send directory: $INSTALL_DIR (unexpected entry: lib/${entry##*/})" ;;
+      esac
+    done
+  fi
 fi
 
 info "Installing ntfy-send $NEW_VERSION to $INSTALL_DIR"
@@ -164,6 +179,13 @@ install -d -m 0755 "$CONFIG_DIR"
 # --- Program files -----------------------------------------------------------
 for script in ntfy-send.sh ssh-login-notify.sh bootstrap.sh install.sh update.sh uninstall.sh migrate.sh; do
   install -m 0755 "$SOURCE_ROOT/$script" "$INSTALL_DIR/$script"
+done
+# Libraries: replace lib/ as a whole so no stale file from an older
+# version survives a reinstall (the directory was validated above).
+rm -rf -- "$INSTALL_DIR/lib"
+install -d -m 0755 "$INSTALL_DIR/lib"
+for lib_file in help.sh validate.sh config.sh args.sh send.sh; do
+  install -m 0644 "$SOURCE_ROOT/lib/$lib_file" "$INSTALL_DIR/lib/$lib_file"
 done
 install -m 0644 "$SOURCE_ROOT/VERSION" "$INSTALL_DIR/VERSION"
 install -m 0644 "$SOURCE_ROOT/.env.example" "$INSTALL_DIR/.env.example"

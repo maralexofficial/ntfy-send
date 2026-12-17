@@ -4,7 +4,7 @@
 
 | Purpose | Canonical path |
 |---|---|
-| Program files | `/opt/ntfy-send/` (`ntfy-send.sh`, `ssh-login-notify.sh`, `bootstrap.sh`, `install.sh`, `update.sh`, `uninstall.sh`, `migrate.sh`, `VERSION`, `.env.example`) |
+| Program files | `/opt/ntfy-send/` (`ntfy-send.sh`, `lib/*.sh`, `ssh-login-notify.sh`, `bootstrap.sh`, `install.sh`, `update.sh`, `uninstall.sh`, `migrate.sh`, `VERSION`, `.env.example`) |
 | `ntfy-send` command | `/usr/local/bin/ntfy-send` (symlink to `/opt/ntfy-send/ntfy-send.sh`) |
 | `ssh-login-notify` command | `/usr/local/bin/ssh-login-notify` (symlink to `/opt/ntfy-send/ssh-login-notify.sh`) |
 | Configuration (contains the token) | `/etc/ntfy-send/.env` (mode `0600`) |
@@ -17,6 +17,15 @@
 The marker proves the directory is an ntfy-send installation. The
 installer and updater refuse to adopt or delete a directory without
 it. Upgrades preserve the configuration and the history (backups).
+
+`ntfy-send.sh` is the entrypoint and sources its implementation
+from `lib/` next to the real script (`lib/help.sh`,
+`lib/validate.sh`, `lib/config.sh`, `lib/args.sh`, `lib/send.sh`).
+The `lib/` directory belongs to the installation: copying
+`ntfy-send.sh` on its own is not a supported installation, and a
+missing library is reported with a clear error (only `--version`
+works without `lib/`). Install, update, migrate and uninstall
+handle `lib/` together with the other program files.
 
 > **Legacy path:** older manual installs used `/usr/bin/ntfy-send`
 > and `/usr/bin/ssh-login-notify`. Do not install over them with
@@ -109,8 +118,8 @@ from it — no download is needed.
    `update.sh`; `NTFY_SEND_ALLOW_REINSTALL=true` overrides this for
    an explicit full reinstall).
 2. Copies the program files to `/opt/ntfy-send/` (scripts `0755`,
-   `VERSION` and `.env.example` `0644`) and writes the ownership
-   marker (`0600`).
+   `lib/*.sh`, `VERSION` and `.env.example` `0644`) and writes the
+   ownership marker (`0600`).
 3. Creates `/etc/ntfy-send/.env` from `.env.example` (`0600`) **only
    when it does not exist yet**; an existing `.env` is never
    overwritten.
@@ -224,10 +233,14 @@ What `update.sh` does:
 3. Refuses a downgrade unless `--allow-downgrade` is given, or the
    older release is pinned with `--version` (explicit rollback, see
    below).
-4. Backs up the old program files and a copy of `.env` under
+4. Backs up the old program files (including `lib/`, when the old
+   version has one) and a copy of `.env` under
    `/opt/ntfy-send/backup/<timestamp>/`.
-5. Replaces the program files, preserves `.env`, re-creates the
-   symlinks.
+5. Replaces the program files (including `lib/`), preserves `.env`,
+   re-creates the symlinks. Updating from a pre-`lib/` version
+   (1.2.x, standalone `ntfy-send.sh`) installs `lib/`; rolling back
+   to such a version removes `lib/` again (it stays in the backup),
+   so no leftover library disturbs the old standalone script.
 6. Verifies with `--version` and `--dry-run`. On failure it prints
    the backup location; restore it manually if needed. It never
    deletes anything on failure.
@@ -245,6 +258,14 @@ curl -fsSL https://github.com/maralexofficial/ntfy-send/releases/latest/download
 A downgrade that is *not* pinned this way (dev channel, legacy ref,
 clone) is still refused unless `--allow-downgrade` is given.
 
+Compatibility note: `bootstrap.sh` always downloads the tarball and
+runs the installer/updater of the *same* version from it, so the
+update and rollback paths above always pair matching files. Do not
+mix them by hand: an old (1.2.x) `install.sh`/`update.sh` does not
+know `lib/` and would install a new `ntfy-send.sh` without its
+libraries, which then fails with a clear "library not found" error
+until `lib/` is installed by a matching installer.
+
 The legacy positional ref still works for experts
 (`bash bootstrap.sh update <ref> --allow-downgrade`, or
 `NTFY_SEND_REF=<ref>`), but it downloads that git
@@ -253,12 +274,12 @@ ref unverified; prefer `--version`.
 ## Uninstallation
 
 ```bash
-sudo /opt/ntfy-send/uninstall.sh
+sudo bash /opt/ntfy-send/uninstall.sh
 # or, after the symlinks are gone, the installed copy is gone too —
 # keep the command above; there is no /usr/local/bin/ntfy-send-uninstall.
 ```
 
-Default: removes the program files and the symlinks, **keeps**
+Default: removes the program files (including `lib/`) and the symlinks, **keeps**
 `/etc/ntfy-send/.env` and the backups under
 `/opt/ntfy-send/backup/`, so a later reinstall works without
 re-entering the token.
@@ -266,7 +287,7 @@ re-entering the token.
 Full removal (configuration and backups included):
 
 ```bash
-sudo /opt/ntfy-send/uninstall.sh --purge --yes
+sudo bash /opt/ntfy-send/uninstall.sh --purge --yes
 ```
 
 `--purge` deletes the token. It needs `--purge` **and** `--yes`, or
@@ -285,6 +306,7 @@ into `/opt/ntfy-send/`; anything else is left alone and warned about.
 | `update.sh` refuses: "not installed" | No marker at `/opt/ntfy-send/.ntfy-send-install`. Run `install.sh`, or check that the paths were not moved by hand. |
 | `update.sh` reports "already up to date" | Installed and new `VERSION` are equal. Nothing changed — this is the expected no-op. |
 | Verification fails with a config error | `--dry-run` validates the `.env` (server URL, token present). Fix `/etc/ntfy-send/.env` and run `ntfy-send --dry-run "test"` again. |
+| `ntfy-send` reports "library not found" | `lib/` next to the real script is missing or incomplete (for example `ntfy-send.sh` was copied on its own, or an old installer installed a new script). Reinstall or update with a matching installer so `lib/` is installed with it. |
 | `ntfy-send --version` prints `dev` | The `VERSION` file next to the real script is missing. Reinstall or run `update.sh`; do not hand-edit the symlink. |
 | `ntfy-send: command not found` after install | `/usr/local/bin` is not in `PATH` for this shell, or the symlink was removed. Check `ls -l /usr/local/bin/ntfy-send`. |
 

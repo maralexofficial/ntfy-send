@@ -1,14 +1,29 @@
 {
-  "warn_lines": 300,
-  "fail_lines": 500,
+  "warn_lines": 250,
+  "fail_lines": 400,
   "duplicate_window": 8,
-  "duplicate_fail_blocks": 14,
+  "duplicate_fail_blocks": 0,
   "todo_limit": null,
   "ignore": [],
   "allowlist": [
     {
+      "path": "bootstrap.sh",
+      "reason": "Single-file installer entry point (project rule, 2026-12-17): the online bootstrap must stay one self-contained script; shared channel logic lives here exactly once.",
+      "expires": "2027-12-17"
+    },
+    {
+      "path": "install.sh",
+      "reason": "Single-file installer entry point (project rule, 2026-12-17); local-tree-only, channel selection lives in bootstrap.sh.",
+      "expires": "2027-12-17"
+    },
+    {
+      "path": "update.sh",
+      "reason": "Single-file installer entry point (project rule, 2026-12-17); local-tree-only, channel selection lives in bootstrap.sh.",
+      "expires": "2027-12-17"
+    },
+    {
       "path": "migrate.sh",
-      "reason": "Legacy-migration entry paths (detect/preview/confirm/backup/PAM rewrite/verify/move) in one script; split or shrink in a dedicated refactor phase. duplicate_fail_blocks lowered 113 -> 14 on 2026-12-15 after the bootstrap alignment removed the verbatim release-channel block from install.sh/update.sh/migrate.sh (channel logic now lives once in bootstrap.sh); the remaining 14 blocks are the shared test-harness header/assert helpers across the test suites. Cap stays at the exact current count so new duplication still fails.",
+      "reason": "Single-file installer entry point (project rule, 2026-12-17) and legacy-migration entry paths (detect/preview/confirm/backup/PAM rewrite/verify/move) in one script; split or shrink in a dedicated refactor phase. duplicate_fail_blocks lowered 113 -> 14 on 2026-12-15 after the bootstrap alignment removed the verbatim release-channel block from install.sh/update.sh/migrate.sh (channel logic now lives once in bootstrap.sh), then 14 -> 0 on 2026-12-17 after the shared test harness was extracted to tests/lib/harness.sh and the run/channel suites were split by topic. The cap stays at the exact current count so any new duplication fails. ntfy-send.sh was split into lib/*.sh on 2026-12-17 and removed from this allowlist.",
       "expires": "2027-06-14"
     }
   ]

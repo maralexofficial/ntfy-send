@@ -13,10 +13,15 @@ set -Eeuo pipefail
 #      exits 0 without changing anything.
 #   3. Refuses a downgrade unless --allow-downgrade is given or an
 #      older release is pinned with --version (explicit rollback).
-#   4. Backs up the old program files and a copy of .env under
+#   4. Backs up the old program files (including lib/, when the old
+#      version has one) and a copy of .env under
 #      /opt/ntfy-send/backup/<timestamp>/.
-#   5. Replaces the program files, preserving .env, and re-creates
-#      the symlinks.
+#   5. Replaces the program files (including lib/, which belongs to
+#      the installation), preserving .env, and re-creates the
+#      symlinks. Updating from a pre-lib version (1.2.x, standalone
+#      ntfy-send.sh) installs lib/; rolling back to such a version
+#      removes lib/ again (it is in the backup), so no leftover
+#      library can disturb the old standalone script.
 #   6. Verifies the update with --version and a --dry-run (no real
 #      notification is sent). On failure it reports the backup
 #      location for a manual restore.
@@ -173,6 +178,15 @@ fi
 for required in ntfy-send.sh ssh-login-notify.sh .env.example VERSION bootstrap.sh install.sh update.sh uninstall.sh migrate.sh; do
   [[ -f "$SOURCE_ROOT/$required" ]] || fail "Required file missing in source: $required"
 done
+# A source whose ntfy-send.sh loads lib/*.sh must ship all of them;
+# a pre-lib source (1.2.x rollback) ships none and needs none.
+SOURCE_HAS_LIB=false
+if grep -q 'lib/help\.sh' "$SOURCE_ROOT/ntfy-send.sh"; then
+  SOURCE_HAS_LIB=true
+  for required in lib/help.sh lib/validate.sh lib/config.sh lib/args.sh lib/send.sh; do
+    [[ -f "$SOURCE_ROOT/$required" ]] || fail "Required file missing in source: $required"
+  done
+fi
 
 NEW_VERSION="$(tr -d '[:space:]' < "$SOURCE_ROOT/VERSION")"
 [[ "$NEW_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "Invalid version in source VERSION file: '$NEW_VERSION'"
@@ -203,6 +217,9 @@ for backup_file in ntfy-send.sh ssh-login-notify.sh bootstrap.sh install.sh upda
     cp -a "$INSTALL_DIR/$backup_file" "$BACKUP_DIR/$backup_file"
   fi
 done
+if [[ -e "$INSTALL_DIR/lib" || -L "$INSTALL_DIR/lib" ]]; then
+  cp -a "$INSTALL_DIR/lib" "$BACKUP_DIR/lib"
+fi
 if [[ -f "$CONFIG_FILE" ]]; then
   cp -a "$CONFIG_FILE" "$BACKUP_DIR/.env"
   chmod 0600 "$BACKUP_DIR/.env" 2>/dev/null || true
@@ -212,6 +229,16 @@ fi
 for script in ntfy-send.sh ssh-login-notify.sh bootstrap.sh install.sh update.sh uninstall.sh migrate.sh; do
   install -m 0755 "$SOURCE_ROOT/$script" "$INSTALL_DIR/$script"
 done
+# Libraries: replace lib/ as a whole (backed up above). A pre-lib
+# rollback source leaves no lib/ behind.
+if [[ -L "$INSTALL_DIR/lib" ]]; then rm -f -- "$INSTALL_DIR/lib"; fi
+rm -rf -- "$INSTALL_DIR/lib"
+if [[ "$SOURCE_HAS_LIB" == "true" ]]; then
+  install -d -m 0755 "$INSTALL_DIR/lib"
+  for lib_file in help.sh validate.sh config.sh args.sh send.sh; do
+    install -m 0644 "$SOURCE_ROOT/lib/$lib_file" "$INSTALL_DIR/lib/$lib_file"
+  done
+fi
 install -m 0644 "$SOURCE_ROOT/VERSION" "$INSTALL_DIR/VERSION"
 install -m 0644 "$SOURCE_ROOT/.env.example" "$INSTALL_DIR/.env.example"
 

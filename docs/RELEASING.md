@@ -10,7 +10,8 @@ and a manual release use exactly the same script, so both paths
 produce identical artifacts. The script verifies that the tag,
 `VERSION` and the `CHANGELOG.md` section for the version agree,
 builds the tarball from an explicit runtime allowlist (files in the
-tarball root, normalized modes, sorted entries, fixed owner/mtime —
+tarball root, `lib/` and `docs/` as subdirectories, normalized
+modes, sorted entries, fixed owner/mtime —
 reproducible bytes), emits `bootstrap.sh` as its own asset,
 writes `SHA256SUMS` covering both and extracts `RELEASE-NOTES.md`
 from the changelog.
@@ -23,8 +24,8 @@ from the changelog.
 2. Set `VERSION` to the new version (without a `v` prefix, e.g. `1.1.1`).
 3. Run the checks locally and make sure they are green:
    ```bash
-   bash -n ntfy-send.sh ssh-login-notify.sh bootstrap.sh install.sh migrate.sh update.sh uninstall.sh scripts/build-release.sh tests/run.sh tests/install.sh tests/migrate.sh tests/channel.sh tests/build-release.sh
-   shellcheck ntfy-send.sh ssh-login-notify.sh bootstrap.sh install.sh migrate.sh update.sh uninstall.sh scripts/build-release.sh tests/run.sh tests/install.sh tests/migrate.sh tests/channel.sh tests/build-release.sh
+   bash -n ntfy-send.sh lib/*.sh ssh-login-notify.sh bootstrap.sh install.sh migrate.sh update.sh uninstall.sh scripts/build-release.sh tests/run.sh tests/install.sh tests/migrate.sh tests/channel.sh tests/build-release.sh tests/lib/harness.sh tests/run/*.sh tests/channel/*.sh
+   shellcheck ntfy-send.sh lib/*.sh ssh-login-notify.sh bootstrap.sh install.sh migrate.sh update.sh uninstall.sh scripts/build-release.sh tests/run.sh tests/install.sh tests/migrate.sh tests/channel.sh tests/build-release.sh tests/lib/harness.sh tests/run/*.sh tests/channel/*.sh
    bash tests/run.sh
    bash tests/install.sh
    bash tests/migrate.sh
@@ -43,10 +44,11 @@ from the changelog.
    build script refuses a mismatch.
 6. Watch the Release workflow run on GitHub. It publishes the release
    with these artifacts:
-   - `ntfy-send-<version>.tar.gz` — scripts (incl. `bootstrap.sh`),
-     README, LICENSE, CHANGELOG, VERSION, `.env.example`, `docs/`,
-     `guard.json` and `scripts/guard.py`, files in the tarball root
-     with normalized modes (entrypoints `0755`)
+   - `ntfy-send-<version>.tar.gz` — scripts (incl. `bootstrap.sh`
+     and the `lib/*.sh` libraries `ntfy-send.sh` sources, mode
+     `0644`), README, LICENSE, CHANGELOG, VERSION, `.env.example`,
+     `docs/`, `guard.json` and `scripts/guard.py`, files in the
+     tarball root with normalized modes (entrypoints `0755`)
    - `bootstrap.sh` — the online entry point asset
      (`releases/latest/download/bootstrap.sh`), mode `0755`
    - `install.sh`, `update.sh`, `migrate.sh` — installer assets,
