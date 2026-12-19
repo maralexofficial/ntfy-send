@@ -1,7 +1,6 @@
 # Sourced by tests/channel.sh (in order, shared harness state);
 # not a standalone suite. Sections: 18, repository slug from clone origin.
 
-# --- 18. Repository slug from local clone origin ------------------------------
 # Fake git: rev-parse succeeds and origin is $FAKE_GIT_ORIGIN when set;
 # without it, rev-parse fails (no clone).
 mkdir -p "$TMP/fakebin"

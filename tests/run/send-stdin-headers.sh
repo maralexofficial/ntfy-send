@@ -1,25 +1,21 @@
 # Sourced by tests/run.sh (in order, shared harness state);
 # not a standalone suite. Sections: 10-15, stdin, dry-run, headers, env parsing.
 
-# --- 10. Message from stdin (piped, topic + title + "-") ------------------
 STDIN_DATA="piped message" run_send alerts "Piped title" -
 assert_eq "stdin message: exit 0" "0" "$RUN_EXIT"
 assert_eq "stdin message: body" "piped message" "$(cat "$MOCK_DIR/body")"
 assert_eq "stdin message: url" "http://127.0.0.1:9/alerts" "$(grep -v '^-H$' "$MOCK_DIR/args" | tail -n 1)"
 assert_contains "stdin message: title header" "X-Title: Piped title" "$(cat "$MOCK_DIR/args")"
 
-# --- 10b. Message from stdin (piped, no message argument at all) -----------
 STDIN_DATA="piped default message" run_send
 assert_eq "stdin no-arg: exit 0" "0" "$RUN_EXIT"
 assert_eq "stdin no-arg: body" "piped default message" "$(cat "$MOCK_DIR/body")"
 assert_eq "stdin no-arg: url" "http://127.0.0.1:9/default-topic" "$(grep -v '^-H$' "$MOCK_DIR/args" | tail -n 1)"
 
-# --- 11. Message from stdin via "-" ----------------------------------------
 STDIN_DATA="dash message" run_send alerts -
 assert_eq "stdin dash: exit 0" "0" "$RUN_EXIT"
 assert_eq "stdin dash: body" "dash message" "$(cat "$MOCK_DIR/body")"
 
-# --- 12. --dry-run sends nothing, redacts the token ------------------------
 reset_mock
 RUN_OUT="$(bash ntfy-send.sh --dry-run "Test message" </dev/null 2>"$TMP/stderr")"
 RUN_EXIT=$?
@@ -31,7 +27,6 @@ assert_not_contains "--dry-run: no real token in output" "tk_test_token" "$RUN_O
 assert_contains "--dry-run: prints body" "Test message" "$RUN_OUT"
 if mock_called; then not_ok "--dry-run: curl must not be called"; else ok "--dry-run: curl not called"; fi
 
-# --- 13. --version and --help ----------------------------------------------
 RUN_OUT="$(bash ntfy-send.sh --version </dev/null 2>/dev/null)"
 RUN_EXIT=$?
 assert_eq "--version: exit 0" "0" "$RUN_EXIT"
@@ -59,7 +54,6 @@ RUN_EXIT=$?
 assert_eq "-v without env: exit 0" "0" "$RUN_EXIT"
 assert_eq "-v without env: prints version" "ntfy-send $CURRENT_VERSION" "$RUN_OUT"
 
-# --- 14. New headers: click, delay, markdown, attach, icon, actions -------
 run_send alerts "Title" "msg" \
   --click=https://example.com/open \
   --delay=30s --markdown \
@@ -75,7 +69,6 @@ assert_contains "new headers: attach" "X-Attach: https://example.com/file.pdf" "
 assert_contains "new headers: icon" "X-Icon: https://example.com/icon.png" "$ARGS"
 assert_contains "new headers: actions" "X-Actions: view, Open, https://example.com" "$ARGS"
 
-# --- 15. Env file is parsed as data, never executed ------------------------
 EVIL_ENV="$TMP/evil.env"
 # The MALICIOUS line below is written literally into the test fixture
 # (escaped \$ so it is not expanded here), to prove the env parser

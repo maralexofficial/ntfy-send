@@ -1,7 +1,6 @@
 # Sourced by tests/channel.sh (in order, shared harness state);
 # not a standalone suite. Sections: 14-17, clone mode and arguments.
 
-# --- 14. Clone mode: local tree, no download ------------------------------------
 R="$TMP/root-clone"; : > "$MOCK_CURL_LOG"
 OUT="$(NTFY_SEND_ROOT="$R" bash install.sh </dev/null 2>&1)"; EXIT=$?
 assert_eq "clone install: exit 0" "0" "$EXIT"
@@ -12,7 +11,6 @@ OUT="$(NTFY_SEND_ROOT="$R" bash install.sh --channel dev </dev/null 2>&1)"; EXIT
 assert_exit_nonzero "clone install --channel: exit non-zero" "$EXIT"
 assert_contains "clone install --channel: bootstrap pointer" "Source selection moved to bootstrap.sh" "$OUT"
 
-# --- 15. Bootstrap argument handling ------------------------------------------------
 OUT="$(bash bootstrap.sh --help </dev/null 2>&1)"; EXIT=$?
 assert_eq "bootstrap --help: exit 0" "0" "$EXIT"
 assert_contains "bootstrap --help: usage" "bash bootstrap.sh install" "$OUT"
@@ -30,7 +28,6 @@ OUT="$(bash bootstrap.sh install --bogus </dev/null 2>&1)"; EXIT=$?
 assert_exit_nonzero "bootstrap forwarded unknown option: exit non-zero" "$EXIT"
 assert_contains "bootstrap forwarded unknown option: message" "Unknown argument: --bogus" "$OUT"
 
-# --- 16. Piped scripts without a tree refuse with a bootstrap pointer ----------------
 R="$TMP/root-piped-install"
 OUT="$(NTFY_SEND_ROOT="$R" bash -s -- < install.sh 2>&1)"; EXIT=$?
 assert_exit_nonzero "piped install.sh: exit non-zero" "$EXIT"
@@ -48,7 +45,6 @@ assert_exit_nonzero "installed update.sh alone: exit non-zero" "$EXIT"
 assert_contains "installed update.sh alone: bootstrap pointer" "bootstrap.sh" "$OUT"
 assert_eq "installed update.sh alone: version unchanged" "1.1.0" "$(installed_version "$R")"
 
-# --- 17. Selection is consumed by bootstrap, not forwarded ------------------------------
 R="$TMP/root-norecurse"; : > "$MOCK_CURL_LOG"
 OUT="$(NTFY_SEND_VERSION=v1.0.0 NTFY_SEND_ROOT="$R" bash -s -- install < bootstrap.sh 2>&1)"; EXIT=$?
 assert_eq "no recursion: exit 0" "0" "$EXIT"

@@ -5,7 +5,6 @@
 
 load_config() {
   local line key value
-  # --- Load configuration (parsed as data, never sourced) -------------------
   if [[ ! -f "$ENV_FILE" ]]; then
     error_exit "Env file not found: $ENV_FILE"
   fi
@@ -19,31 +18,24 @@ load_config() {
   fi
 
   while IFS= read -r line || [[ -n "$line" ]]; do
-    # Strip a trailing carriage return (CRLF files).
     line="${line%$'\r'}"
-    # Trim leading whitespace.
     line="${line#"${line%%[![:space:]]*}"}"
-    # Skip empty lines and full-line comments.
     [[ -z "$line" ]] && continue
     [[ "$line" == \#* ]] && continue
-    # Allow an optional "export " prefix.
     if [[ "$line" == export[[:space:]]* ]]; then
       line="${line#export}"
       line="${line#"${line%%[![:space:]]*}"}"
     fi
-    # Every remaining line must be KEY=VALUE.
     if [[ "$line" != *=* ]]; then
       error_exit "Invalid line in env file $ENV_FILE: $line"
     fi
     key="${line%%=*}"
     value="${line#*=}"
-    # Trim whitespace around the key.
     key="${key%"${key##*[![:space:]]}"}"
     key="${key#"${key%%[![:space:]]*}"}"
     if ! [[ "$key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
       error_exit "Invalid key in env file $ENV_FILE: $key"
     fi
-    # Trim surrounding whitespace of the value.
     value="${value#"${value%%[![:space:]]*}"}"
     value="${value%"${value##*[![:space:]]}"}"
     # Unquoted values end at an inline comment (" # ..."); quoted values
@@ -52,7 +44,6 @@ load_config() {
       value="${value%%[[:space:]]#*}"
       value="${value%"${value##*[![:space:]]}"}"
     fi
-    # Strip matching surrounding quotes.
     if [[ ${#value} -ge 2 && "$value" == \"*\" && "$value" == *\" ]]; then
       value="${value:1:${#value}-2}"
     elif [[ ${#value} -ge 2 && "$value" == \'*\' && "$value" == *\' ]]; then

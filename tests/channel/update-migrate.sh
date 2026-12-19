@@ -1,7 +1,6 @@
 # Sourced by tests/channel.sh (in order, shared harness state);
 # not a standalone suite. Sections: 11-13, update and migrate online.
 
-# --- 11. Update: no-op, pinned rollback, update back, downgrade guard ----------------------------
 R="$TMP/root-update"
 OUT="$(NTFY_SEND_ROOT="$R" bash -s -- install < bootstrap.sh 2>&1)"; EXIT=$?
 assert_eq "update setup install: exit 0" "0" "$EXIT"
@@ -28,7 +27,6 @@ OUT="$(NTFY_SEND_ROOT="$R" bash -s -- update --allow-downgrade legacyref < boots
 assert_eq "ref downgrade allowed: exit 0" "0" "$EXIT"
 assert_eq "ref downgrade allowed: version 1.0.0" "1.0.0" "$(installed_version "$R")"
 
-# --- 12. Migrate online with the stable default --------------------------------------------------
 make_legacy_root() { # make_legacy_root <root>
   mkdir -p "$1/usr/bin" "$1/etc/ntfy-send" "$1/etc/pam.d"
   cp -a ntfy-send.sh "$1/usr/bin/ntfy-send"
@@ -47,7 +45,6 @@ assert_contains "migrate stable: PAM rewritten" "/usr/local/bin/ssh-login-notify
 assert_contains "migrate stable: .env preserved" "tk_legacy_token" "$(cat "$R/etc/ntfy-send/.env")"
 assert_no_file "migrate stable: old file moved" "$R/usr/bin/ntfy-send"
 
-# --- 13. Migrate fail-closed leaves the legacy install untouched -----------------------------------
 R="$TMP/root-migrate-fail"; make_legacy_root "$R"
 OUT="$(MOCK_API_FAIL=1 NTFY_SEND_ROOT="$R" bash -s -- migrate --yes < bootstrap.sh 2>&1)"; EXIT=$?
 assert_exit_nonzero "migrate no release: exit non-zero" "$EXIT"

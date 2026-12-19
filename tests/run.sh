@@ -1,12 +1,7 @@
 #!/bin/bash
-#
-# tests/run.sh - test ntfy-send.sh and ssh-login-notify.sh.
-#
-# No network and no real ntfy server is needed: a mock `curl` placed
-# earlier in PATH captures the URL, headers and body instead of
-# sending anything. Run from the repository root: bash tests/run.sh
-#
-# Exit code 0 means all tests passed.
+
+# Scenario: ntfy-send.sh + ssh-login-notify.sh against a mock curl
+# in PATH; no network, no real server. Run: bash tests/run.sh
 
 set -u
 cd "$(dirname "$0")/.." || exit 1
@@ -15,7 +10,6 @@ cd "$(dirname "$0")/.." || exit 1
 MOCK_DIR="$TMP/mock"
 mkdir -p "$MOCK_DIR/bin"
 
-# --- Mock curl: capture args + stdin body, exit 0 (or MOCK_CURL_EXIT). ---
 cat > "$MOCK_DIR/bin/curl" <<'MOCK_EOF'
 #!/bin/bash
 printf '%s\n' "$@" > "$MOCK_DIR/args"
@@ -26,7 +20,6 @@ chmod +x "$MOCK_DIR/bin/curl"
 export MOCK_DIR
 export PATH="$MOCK_DIR/bin:$PATH"
 
-# --- Test env file (fake token, fake server, never a real one). ---
 ENV_FILE="$TMP/test.env"
 cat > "$ENV_FILE" <<'EOF'
 TOKEN=tk_test_token

@@ -2,45 +2,8 @@
 set -uo pipefail
 
 # ntfy-send migration from a legacy manual installation.
-#
-# Entry paths (exactly one of these applies):
-#   1. Already migrated: the canonical installation exists and no
-#      legacy /usr/bin files or legacy PAM line remain. This script
-#      prints that and exits 0 without changing anything.
-#   2. No legacy installation: neither /usr/bin/ntfy-send nor
-#      /usr/bin/ssh-login-notify nor a legacy PAM line was found.
-#      This script exits non-zero and points at install.sh.
-#   3. Legacy installation found: preview the migration, ask for
-#      confirmation (default: no), back everything up, install the
-#      canonical layout, rewrite the PAM line, verify, and only then
-#      move the old /usr/bin files into the backup.
-#
-# Legacy layout (old README):
-#   /usr/bin/ntfy-send, /usr/bin/ssh-login-notify
-#   /etc/ntfy-send/.env
-#   session optional pam_exec.so /usr/bin/ssh-login-notify
-# Canonical layout:
-#   /opt/ntfy-send/ (including lib/, which ntfy-send.sh sources),
-#   symlinks in /usr/local/bin/,
-#   /etc/ntfy-send/.env (preserved byte-for-byte, mode 0600)
-#
-# Usage: bash migrate.sh [--dry-run] [--yes]
-#   Local-tree only: run from a git clone, or let bootstrap.sh
-#   download and verify the release payload and run this script
-#   from the extracted tree (bootstrap.sh migrate [--version
-#   vX.Y.Z] [--channel dev] [ref] --yes). Without a local tree the
-#   read-only detection/preview still runs, but a real migration
-#   refuses before changing anything and points at bootstrap.sh.
-#   --dry-run  Print exactly what would happen; change nothing.
-#   --yes      Skip the confirmation (required when stdin is piped
-#              and no terminal is available, e.g. curl | sudo bash
-#              without a controlling terminal).
-#
-# Testing overrides (see docs/INSTALL.md): NTFY_SEND_ROOT,
-# NTFY_SEND_INSTALL_DIR / NTFY_SEND_BIN_DIR / NTFY_SEND_CONFIG_DIR,
-# NTFY_SEND_OLD_BIN_DIR, NTFY_SEND_CONFIG_FILE, NTFY_SEND_PAM_FILE,
-# NTFY_SEND_TEST_INSTALL=true, NTFY_SEND_SOURCE_DIR,
-# NTFY_SEND_MIGRATE_TIMESTAMP.
+# .env is preserved byte-for-byte; old files move to the backup,
+# never deleted. See docs/INSTALL.md (migrating).
 
 ROOT="${NTFY_SEND_ROOT:-}"
 INSTALL_DIR="${NTFY_SEND_INSTALL_DIR:-${ROOT}/opt/ntfy-send}"
@@ -132,7 +95,6 @@ for command_name in bash tar install ln readlink grep sed; do
   command -v "$command_name" >/dev/null 2>&1 || fail "Required command not found: $command_name"
 done
 
-# --- Detection ---------------------------------------------------------------
 pam_has_old_line() {
   [[ -f "$PAM_FILE" ]] && grep -Eq 'pam_exec\.so[[:space:]]+/usr/bin/ssh-login-notify([[:space:]]|$)' "$PAM_FILE"
 }
@@ -287,7 +249,6 @@ if [[ "$YES" != "true" ]]; then
   esac
 fi
 
-# --- Resolve the source (same detection as install.sh) -----------------------
 SOURCE_ROOT=""
 if [[ -n "$SOURCE_DIR_OVERRIDE" ]]; then
   SOURCE_ROOT="$SOURCE_DIR_OVERRIDE"
@@ -309,7 +270,6 @@ done
 NEW_VERSION="$(tr -d '[:space:]' < "$SOURCE_ROOT/VERSION")"
 [[ "$NEW_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "Invalid version in source VERSION file: '$NEW_VERSION'. Nothing was changed."
 
-# --- Backup first -------------------------------------------------------------
 info "Backing up the legacy installation to $BACKUP_DIR"
 install -d -m 0755 "$INSTALL_DIR" "$INSTALL_DIR/backup" || fail "Could not create $INSTALL_DIR/backup. Nothing was migrated."
 install -d -m 0700 "$BACKUP_DIR" || fail "Could not create backup directory: $BACKUP_DIR"
@@ -325,7 +285,6 @@ backup_copy "$CONFIG_FILE" ".env"
 [[ -f "$BACKUP_DIR/.env" ]] && chmod 0600 "$BACKUP_DIR/.env"
 backup_copy "$PAM_FILE" "sshd"
 
-# --- Install the canonical layout via install.sh ------------------------------
 # Reusing install.sh keeps one installer implementation: it copies the
 # program files, writes the marker, creates .env only when missing and
 # never overwrites an existing one, creates the symlinks and verifies
@@ -353,7 +312,6 @@ if [[ -f "$BACKUP_DIR/.env" ]]; then
   chmod 0600 "$CONFIG_FILE" || fail "Could not set mode 0600 on $CONFIG_FILE. Backup: $BACKUP_DIR"
 fi
 
-# --- Rewrite only the legacy PAM line -----------------------------------------
 if [[ "$PAM_OLD" == "true" ]]; then
   PAM_DIR="$(dirname -- "$PAM_FILE")"
   PAM_TMP="$(mktemp "$PAM_DIR/.sshd.ntfy-send.XXXXXX")" \
@@ -377,7 +335,6 @@ elif [[ ! -f "$PAM_FILE" ]]; then
   warn "  session optional pam_exec.so /usr/local/bin/ssh-login-notify"
 fi
 
-# --- Verification ---------------------------------------------------------------
 verify_fail() {
   # Restore the PAM file when we changed it, so a failed migration
   # leaves the working legacy hook in place.
@@ -402,7 +359,6 @@ if [[ "$PAM_OLD" == "true" ]]; then
   fi
 fi
 
-# --- Move recognised legacy files into the backup ------------------------------
 MOVED_ANY=false
 move_old_file() {
   local path="$1" kind="$2"

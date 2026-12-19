@@ -2,8 +2,6 @@
 # Sourced by ntfy-send.sh (never executed directly); part of the
 # installation: lib/ must stay next to ntfy-send.sh.
 
-# Validates TOPIC/SERVER/TOKEN/TITLE, then prints the redacted
-# request (--dry-run) or sends it and exits with curl's status.
 send_notification() {
   local i
   if [[ -n "$READ_STDIN" ]]; then

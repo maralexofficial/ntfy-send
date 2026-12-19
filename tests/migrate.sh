@@ -1,15 +1,7 @@
 #!/bin/bash
-#
-# tests/migrate.sh - test migrate.sh against an old-install fixture.
-#
-# Hermetic: every case builds a fake legacy installation (old
-# /usr/bin files, .env, /etc/pam.d/sshd) under a mktemp root and runs
-# migrate.sh with NTFY_SEND_ROOT pointing there. The real /opt,
-# /usr/bin, /usr/local/bin and /etc are never touched, no network is
-# used (the source is this checkout) and the token is fake.
-# Run from the repository root: bash tests/migrate.sh
-#
-# Exit code 0 means all tests passed.
+
+# Scenario: migrate.sh against fake legacy installs in temp roots;
+# real system paths untouched, no network. Run: bash tests/migrate.sh
 
 set -u
 cd "$(dirname "$0")/.." || exit 1
@@ -26,7 +18,7 @@ make_old_install() {
   mkdir -p "$root/usr/bin" "$root/etc/ntfy-send" "$root/etc/pam.d"
   cat > "$root/usr/bin/ntfy-send" <<'EOF'
 #!/bin/bash
-# legacy ntfy-send (pre-1.0.0 manual install)
+# legacy ntfy-send (manual install, sourced env)
 ENV_FILE="/etc/ntfy-send/.env"
 source "$ENV_FILE"
 printf '%s' "$1" | curl -H "Authorization: Bearer $TOKEN" --data-binary @- "$SERVER/$DEFAULT_TOPIC"
@@ -75,14 +67,12 @@ run_migrate() {
 }
 backup_dir() { printf '%s' "$1/opt/ntfy-send/backup/migrate-20261212-120000"; }
 
-# --- 0. --help names the entry paths -------------------------------------
 OUT="$(bash migrate.sh --help </dev/null 2>&1)"; EXIT=$?
 assert_eq "help: exit 0" "0" "$EXIT"
 assert_contains "help: already migrated path" "Already migrated" "$OUT"
 assert_contains "help: no legacy install path" "No legacy install" "$OUT"
 assert_contains "help: dry-run flag" "--dry-run" "$OUT"
 
-# --- 1. Dry run changes nothing -------------------------------------------
 ROOT="$TMP/dry/root"; make_old_install "$ROOT"
 cp "$ROOT/etc/ntfy-send/.env" "$TMP/dry-env.expected"
 cp "$ROOT/etc/pam.d/sshd" "$TMP/dry-sshd.expected"
@@ -100,7 +90,6 @@ assert_same_file "dry-run: .env untouched" "$TMP/dry-env.expected" "$ROOT/etc/nt
 assert_mode "dry-run: .env mode untouched" "644" "$ROOT/etc/ntfy-send/.env"
 assert_same_file "dry-run: sshd untouched" "$TMP/dry-sshd.expected" "$ROOT/etc/pam.d/sshd"
 
-# --- 2. Piped stdin without --yes fails clearly, changes nothing ----------
 # setsid detaches the controlling terminal, so /dev/tty is unavailable
 # exactly like a piped run without a terminal.
 ROOT="$TMP/piped/root"; make_old_install "$ROOT"
@@ -113,7 +102,6 @@ assert_contains "piped without --yes: tells to re-run with --yes" "--yes" "$OUT"
 assert_file "piped without --yes: old ntfy-send untouched" "$ROOT/usr/bin/ntfy-send"
 assert_no_file "piped without --yes: no canonical install created" "$ROOT/opt/ntfy-send"
 
-# --- 3. Successful migration with --yes -----------------------------------
 ROOT="$TMP/ok/root"; make_old_install "$ROOT"
 cp "$ROOT/etc/ntfy-send/.env" "$TMP/ok-env.expected"
 BACKUP="$(backup_dir "$ROOT")"
@@ -161,21 +149,18 @@ assert_contains "migrate: moved ntfy-send kept in backup" "legacy ntfy-send" \
 assert_contains "migrate: moved ssh-login-notify kept in backup" "legacy ssh-login-notify" \
   "$(cat "$BACKUP/moved-from-usr-bin/ssh-login-notify")"
 
-# --- 4. Already migrated is a no-op ---------------------------------------
 run_migrate "$ROOT" --yes
 assert_eq "already migrated: exit 0" "0" "$EXIT"
 assert_contains "already migrated: message" "already migrated" "$OUT"
 assert_eq "already migrated: still one migrate backup" "1" \
   "$(find "$ROOT/opt/ntfy-send/backup" -mindepth 1 -maxdepth 1 -name 'migrate-*' | wc -l)"
 
-# --- 5. No legacy installation errors and points at install.sh ------------
 ROOT="$TMP/none/root"; mkdir -p "$ROOT"
 run_migrate "$ROOT" --yes
 if [[ "$EXIT" -ne 0 ]]; then ok "no legacy install: exit non-zero"; else not_ok "no legacy install: exit non-zero (got 0)"; fi
 assert_contains "no legacy install: points at install.sh" "install.sh" "$OUT"
 assert_no_file "no legacy install: nothing created" "$ROOT/opt/ntfy-send"
 
-# --- 6. PAM file absent: reported, not created ----------------------------
 ROOT="$TMP/nopam/root"; make_old_install "$ROOT" absent
 run_migrate "$ROOT" --yes
 assert_eq "pam absent: exit 0" "0" "$EXIT"
@@ -184,7 +169,6 @@ assert_contains "pam absent: exact line reported" \
 assert_no_file "pam absent: PAM file not created" "$ROOT/etc/pam.d/sshd"
 assert_no_file "pam absent: old files still moved" "$ROOT/usr/bin/ntfy-send"
 
-# --- 7. PAM line absent: reported, file untouched -------------------------
 ROOT="$TMP/noline/root"; make_old_install "$ROOT" noline
 cp "$ROOT/etc/pam.d/sshd" "$TMP/noline-sshd.expected"
 run_migrate "$ROOT" --yes
@@ -193,7 +177,6 @@ assert_contains "pam noline: exact line reported" \
   "session optional pam_exec.so /usr/local/bin/ssh-login-notify" "$OUT"
 assert_same_file "pam noline: sshd untouched" "$TMP/noline-sshd.expected" "$ROOT/etc/pam.d/sshd"
 
-# --- 8. Verification failure leaves old files and PAM in place ------------
 ROOT="$TMP/badenv/root"; make_old_install "$ROOT"
 printf '%s\n' 'TOKEN=tk_fake_migrate_token' 'SERVER=not-a-url' 'DEFAULT_TOPIC=legacy-topic' \
   > "$ROOT/etc/ntfy-send/.env"
@@ -219,7 +202,6 @@ assert_no_file "bad env retry: old files moved" "$ROOT/usr/bin/ntfy-send"
 assert_contains "bad env retry: PAM rewritten" \
   "session optional pam_exec.so /usr/local/bin/ssh-login-notify" "$(cat "$ROOT/etc/pam.d/sshd")"
 
-# --- 9. Foreign /usr/bin file is left in place ----------------------------
 ROOT="$TMP/foreign/root"; make_old_install "$ROOT"
 printf '%s\n' '#!/bin/sh' 'echo unrelated tool' > "$ROOT/usr/bin/ntfy-send"
 chmod 0755 "$ROOT/usr/bin/ntfy-send"
@@ -229,7 +211,6 @@ assert_contains "foreign file: warning" "not recognised" "$OUT"
 assert_file "foreign file: left in place" "$ROOT/usr/bin/ntfy-send"
 assert_no_file "foreign file: recognised ssh file still moved" "$ROOT/usr/bin/ssh-login-notify"
 
-# --- 10. Symlinked old file is left in place ------------------------------
 ROOT="$TMP/symlink/root"; make_old_install "$ROOT"
 rm "$ROOT/usr/bin/ssh-login-notify"
 ln -s /bin/true "$ROOT/usr/bin/ssh-login-notify"
@@ -239,7 +220,6 @@ assert_contains "symlink old file: warning" "not recognised" "$OUT"
 if [[ -L "$ROOT/usr/bin/ssh-login-notify" ]]; then ok "symlink old file: left in place"; else not_ok "symlink old file: left in place"; fi
 assert_no_file "symlink old file: recognised ntfy-send still moved" "$ROOT/usr/bin/ntfy-send"
 
-# --- 11. Piped form (curl | sudo bash) ------------------------------------
 # The script itself arrives on stdin; --dry-run needs no source, and
 # the real run uses the source override instead of a download.
 ROOT="$TMP/pipedscript/root"; make_old_install "$ROOT"

@@ -1,45 +1,9 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-# ntfy-send updater.
-#
-# Updates an existing system installation in place. This is the only
-# supported way to move an installed host from one version to another:
-# re-running install.sh on an existing installation is refused.
-#
-# What update.sh does, in order:
-#   1. Refuses when no installation (ownership marker) exists.
-#   2. Shows installed version -> new version; already up to date
-#      exits 0 without changing anything.
-#   3. Refuses a downgrade unless --allow-downgrade is given or an
-#      older release is pinned with --version (explicit rollback).
-#   4. Backs up the old program files (including lib/, when the old
-#      version has one) and a copy of .env under
-#      /opt/ntfy-send/backup/<timestamp>/.
-#   5. Replaces the program files (including lib/, which belongs to
-#      the installation), preserving .env, and re-creates the
-#      symlinks. Updating from a pre-lib version (1.2.x, standalone
-#      ntfy-send.sh) installs lib/; rolling back to such a version
-#      removes lib/ again (it is in the backup), so no leftover
-#      library can disturb the old standalone script.
-#   6. Verifies the update with --version and a --dry-run (no real
-#      notification is sent). On failure it reports the backup
-#      location for a manual restore.
-# No user data is deleted and no secret is written to any log.
-#
-# Usage: bash update.sh [--allow-downgrade]
-#   Local-tree only: run from a git clone, or let bootstrap.sh
-#   download and verify the release payload and run this script
-#   from the extracted tree (bootstrap.sh update [--version vX.Y.Z]
-#   [--channel dev] [ref]). A verified pinned release is signalled
-#   by bootstrap.sh via NTFY_SEND_PINNED_RELEASE and allows the
-#   explicit rollback downgrade. Piped on its own, or run from the
-#   installed directory without a source tree, this script refuses
-#   and points at bootstrap.sh.
-#
-# Testing overrides (see docs/INSTALL.md): NTFY_SEND_ROOT,
-# NTFY_SEND_INSTALL_DIR / NTFY_SEND_BIN_DIR / NTFY_SEND_CONFIG_DIR,
-# NTFY_SEND_TEST_INSTALL=true, NTFY_SEND_SOURCE_DIR.
+# ntfy-send updater (local-tree only; online entry is bootstrap.sh).
+# Backs up before replacing program files; .env is never touched.
+# See docs/INSTALL.md (update and rollback).
 
 ROOT="${NTFY_SEND_ROOT:-}"
 INSTALL_DIR="${NTFY_SEND_INSTALL_DIR:-${ROOT}/opt/ntfy-send}"
@@ -143,7 +107,6 @@ for command_name in bash tar install ln readlink; do
   command -v "$command_name" >/dev/null 2>&1 || fail "Required command not found: $command_name"
 done
 
-# --- Require an existing installation ----------------------------------------
 if [[ ! -f "$MARKER" || "$(head -n 1 "$MARKER")" != "$MARKER_LINE" ]]; then
   fail "ntfy-send is not installed at $INSTALL_DIR (no ownership marker). Run install.sh first."
 fi
@@ -151,7 +114,6 @@ fi
 INSTALLED_VERSION="$(tr -d '[:space:]' < "$INSTALL_DIR/VERSION")"
 [[ "$INSTALLED_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "Invalid installed version: '$INSTALLED_VERSION'"
 
-# --- Resolve the source ------------------------------------------------------
 # 1. Explicit override (tests, bootstrap.sh). 2. The directory this
 #    script runs from, when it holds a checkout AND is not the
 #    installed directory itself (the installed copy is the old
@@ -207,7 +169,6 @@ if [[ "$COMPARISON" == "-1" && "$ALLOW_DOWNGRADE" != "true" ]]; then
   fi
 fi
 
-# --- Backup ------------------------------------------------------------------
 TIMESTAMP="$(date +%Y%m%d-%H%M%S)"
 BACKUP_DIR="$INSTALL_DIR/backup/$TIMESTAMP"
 info "Backing up the current installation to $BACKUP_DIR"
@@ -225,7 +186,6 @@ if [[ -f "$CONFIG_FILE" ]]; then
   chmod 0600 "$BACKUP_DIR/.env" 2>/dev/null || true
 fi
 
-# --- Replace program files (the .env is never touched) -----------------------
 for script in ntfy-send.sh ssh-login-notify.sh bootstrap.sh install.sh update.sh uninstall.sh migrate.sh; do
   install -m 0755 "$SOURCE_ROOT/$script" "$INSTALL_DIR/$script"
 done
@@ -245,7 +205,6 @@ install -m 0644 "$SOURCE_ROOT/.env.example" "$INSTALL_DIR/.env.example"
 ln -sf "$INSTALL_DIR/ntfy-send.sh" "$BIN_DIR/ntfy-send"
 ln -sf "$INSTALL_DIR/ssh-login-notify.sh" "$BIN_DIR/ssh-login-notify"
 
-# --- Verification ------------------------------------------------------------
 INSTALLED_AFTER="$("$BIN_DIR/ntfy-send" --version 2>/dev/null)" || fail "Verification failed: $BIN_DIR/ntfy-send --version did not run. Backup at $BACKUP_DIR — restore it manually if needed."
 [[ "$INSTALLED_AFTER" == "ntfy-send $NEW_VERSION" ]] || fail "Verification failed: installed version is '$INSTALLED_AFTER', expected 'ntfy-send $NEW_VERSION'. Backup at $BACKUP_DIR — restore it manually if needed."
 NTFY_ENV_FILE="$CONFIG_FILE" "$BIN_DIR/ntfy-send" --dry-run "ntfy-send test" >/dev/null 2>&1 || fail "Verification failed: $BIN_DIR/ntfy-send --dry-run did not succeed. Check $CONFIG_FILE. Backup at $BACKUP_DIR — restore it manually if needed."

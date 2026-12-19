@@ -1,36 +1,9 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-# Build the reproducible stable-release artifact.
-#
-# The tarball is built from an explicit runtime allowlist, never from
-# "everything in the checkout": tests, CI configuration, local
-# reports and secrets cannot leak into a release. The same source
-# tree and SOURCE_DATE_EPOCH always produce the same bytes (sorted
-# entries, owner/group 0:0, fixed mtime, gzip -n, normalized modes).
-#
-# Layout: files live in the tarball ROOT (no top-level directory);
-# lib/ (libraries ntfy-send.sh sources) and docs/ are subdirectories.
-# bootstrap.sh (and already released installers) extract the
-# release payload without --strip-components and expect VERSION in
-# the root, so this layout must not change. bootstrap.sh (the online
-# entry point, releases/latest/download/bootstrap.sh) and the
-# installer scripts install.sh, update.sh and migrate.sh are also
-# emitted as their own release assets, and SHA256SUMS covers the
-# tarball and every script asset.
-#
-# Usage:
-#   bash scripts/build-release.sh [--tag vX.Y.Z] [--output-dir DIR]
-#   bash scripts/build-release.sh --check-only [--tag vX.Y.Z]
-#
-# Outputs in the output directory (default: dist/):
-#   ntfy-send-X.Y.Z.tar.gz
-#   bootstrap.sh         (online entry point asset, mode 0755)
-#   install.sh           (installer asset, mode 0755)
-#   update.sh            (updater asset, mode 0755)
-#   migrate.sh           (migration asset, mode 0755)
-#   SHA256SUMS           (covers the tarball and all script assets)
-#   RELEASE-NOTES.md     (extracted from CHANGELOG.md, not an asset)
+# Build the reproducible stable-release artifact from an explicit
+# allowlist; tarball layout (files in the root) must not change.
+# See docs/RELEASING.md.
 
 ROOT_DIR="${NTFY_SEND_RELEASE_SOURCE_ROOT:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)}"
 OUTPUT_DIR="dist"

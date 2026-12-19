@@ -1,37 +1,27 @@
 #!/bin/bash
-#
-# tests/build-release.sh - test scripts/build-release.sh.
-#
-# Hermetic: builds go to temp output directories with a fixed
-# SOURCE_DATE_EPOCH, no network is used and nothing outside the temp
-# roots is touched. Run from the repository root:
-# bash tests/build-release.sh
-#
-# Exit code 0 means all tests passed.
+
+# Scenario: build-release.sh into temp dirs, fixed SOURCE_DATE_EPOCH;
+# no network. Run: bash tests/build-release.sh
 
 set -u
 cd "$(dirname "$0")/.." || exit 1
 . tests/lib/harness.sh
 
-# --- 1. --check-only passes for the current version --------------------
 OUT="$(bash scripts/build-release.sh --check-only --tag "v$CURRENT_VERSION" 2>&1)"
 EXIT=$?
 assert_eq "check-only: exit 0" "0" "$EXIT"
 assert_contains "check-only: message" "Release check passed for v$CURRENT_VERSION" "$OUT"
 
-# --- 2. Tag mismatch fails closed --------------------------------------
 OUT="$(bash scripts/build-release.sh --check-only --tag v0.0.0 2>&1)"
 EXIT=$?
 if [[ "$EXIT" -ne 0 ]]; then ok "tag mismatch: exit non-zero"; else not_ok "tag mismatch: exit non-zero (got 0)"; fi
 assert_contains "tag mismatch: message" "does not match VERSION $CURRENT_VERSION" "$OUT"
 
-# --- 3. Unknown option fails -------------------------------------------
 OUT="$(bash scripts/build-release.sh --nope 2>&1)"
 EXIT=$?
 if [[ "$EXIT" -ne 0 ]]; then ok "unknown option: exit non-zero"; else not_ok "unknown option: exit non-zero (got 0)"; fi
 assert_contains "unknown option: message" "Unknown option: --nope" "$OUT"
 
-# --- 4. Build into a temp output directory -----------------------------
 export SOURCE_DATE_EPOCH=1700000000
 OUT="$(bash scripts/build-release.sh --tag "v$CURRENT_VERSION" --output-dir "$TMP/dist1" 2>&1)"
 EXIT=$?
@@ -53,7 +43,6 @@ else
   not_ok "build: SHA256SUMS verifies"
 fi
 
-# --- 5. Tarball layout: files in the root, allowlist only --------------
 LISTING="$(tar -tzf "$TMP/dist1/$ASSET")"
 for expected in VERSION ntfy-send.sh ssh-login-notify.sh bootstrap.sh install.sh \
   migrate.sh update.sh uninstall.sh README.md LICENSE CHANGELOG.md \
@@ -80,7 +69,6 @@ fi
 EXTRACTED_VERSION="$(tar -xzOf "$TMP/dist1/$ASSET" VERSION | tr -d '[:space:]')"
 assert_eq "tarball: VERSION content" "$CURRENT_VERSION" "$EXTRACTED_VERSION"
 
-# --- 6. Entrypoints are 0755, other files 0644 --------------------------
 VERBOSE="$(tar -tvzf "$TMP/dist1/$ASSET")"
 for entrypoint in ntfy-send.sh ssh-login-notify.sh bootstrap.sh install.sh \
   migrate.sh update.sh uninstall.sh; do
@@ -103,7 +91,6 @@ else
   not_ok "tarball: VERSION is 0644"
 fi
 
-# --- 7. Release notes come from the CHANGELOG section ------------------
 NOTES="$(cat "$TMP/dist1/RELEASE-NOTES.md")"
 assert_contains "notes: version header" "## v$CURRENT_VERSION" "$NOTES"
 if [[ -n "$(tail -n +2 "$TMP/dist1/RELEASE-NOTES.md" | tr -d '[:space:]')" ]]; then
@@ -112,7 +99,6 @@ else
   not_ok "notes: section body non-empty"
 fi
 
-# --- 8. Reproducible: same epoch, identical bytes ----------------------
 OUT="$(bash scripts/build-release.sh --tag "v$CURRENT_VERSION" --output-dir "$TMP/dist2" 2>&1)"
 EXIT=$?
 assert_eq "rebuild: exit 0" "0" "$EXIT"

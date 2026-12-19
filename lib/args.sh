@@ -2,13 +2,8 @@
 # Sourced by ntfy-send.sh (never executed directly); part of the
 # installation: lib/ must stay next to ntfy-send.sh.
 
-# Sets the option globals (PRIORITY, TAGS, TITLE, CUSTOM_TOPIC,
-# CLICK, DELAY, MARKDOWN, ATTACH, ICON, ACTIONS, DRY_RUN) and
-# POSITIONAL. --version/--help are answered here again for the
-# normal path (the entrypoint already scanned for them).
 parse_options() {
   local raw
-  # --- Parse options ---------------------------------------------------------
   PRIORITY=""
   TAGS=""
   TITLE=""

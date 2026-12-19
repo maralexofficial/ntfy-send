@@ -1,26 +1,9 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-# ntfy-send uninstaller.
-#
-# Default (no flags): removes the program files (including lib/)
-# under /opt/ntfy-send and
-# the symlinks in /usr/local/bin. The configuration /etc/ntfy-send/.env
-# and any backups under /opt/ntfy-send/backup/ are KEPT, so a later
-# reinstall keeps working without re-entering the token.
-#
-#   uninstall.sh --purge [--yes]
-#     additionally removes the configuration and the backups. This
-#     deletes the token: it needs --purge AND --yes, or an interactive
-#     confirmation on a terminal. It never deletes silently.
-#
-# The PAM line in /etc/pam.d/sshd is never touched by this script —
-# remove it by hand (see docs/INSTALL.md). Only symlinks that point
-# into the install directory are removed; nothing else is deleted.
-#
-# Testing overrides (see docs/INSTALL.md): NTFY_SEND_ROOT,
-# NTFY_SEND_INSTALL_DIR / NTFY_SEND_BIN_DIR / NTFY_SEND_CONFIG_DIR,
-# NTFY_SEND_TEST_INSTALL=true.
+# ntfy-send uninstaller. Default keeps .env and backups; --purge
+# deletes the token and therefore needs explicit confirmation.
+# See docs/INSTALL.md (uninstall).
 
 ROOT="${NTFY_SEND_ROOT:-}"
 INSTALL_DIR="${NTFY_SEND_INSTALL_DIR:-${ROOT}/opt/ntfy-send}"
@@ -86,7 +69,6 @@ if [[ "$PURGE" == "true" && "$YES" != "true" ]]; then
   fi
 fi
 
-# --- Symlinks (only ours: they must point into the install directory) -------
 for link in "$BIN_DIR/ntfy-send" "$BIN_DIR/ssh-login-notify"; do
   if [[ -L "$link" ]]; then
     target="$(readlink "$link")"
@@ -99,7 +81,6 @@ for link in "$BIN_DIR/ntfy-send" "$BIN_DIR/ssh-login-notify"; do
   fi
 done
 
-# --- Program files -----------------------------------------------------------
 # uninstall.sh itself is removed last: bash still reads the running
 # script from its (now unlinked) inode on Linux, but deleting it last
 # keeps the failure mode obvious if that ever changes.
@@ -127,7 +108,6 @@ else
   if [[ -d "$INSTALL_DIR/backup" ]]; then
     info "Kept backups: $INSTALL_DIR/backup"
   fi
-  # Remove the install directory only when nothing is left in it.
   rmdir "$INSTALL_DIR" 2>/dev/null || true
   if [[ -f "$CONFIG_FILE" ]]; then
     info "Kept configuration: $CONFIG_FILE"

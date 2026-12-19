@@ -1,7 +1,6 @@
 # Sourced by tests/channel.sh (in order, shared harness state);
 # not a standalone suite. Sections: fixtures and mock curl.
 
-# --- Fixtures ---------------------------------------------------------------
 # Payload trees: this checkout with a fixture VERSION.
 make_payload() { # make_payload <version> <dir>
   mkdir -p "$2"
@@ -51,7 +50,6 @@ make_archive() { # make_archive <version> <prefix> <file>
 make_archive 1.2.0 ntfy-send-main "$FIXTURES/dev.tar.gz"
 make_archive 1.0.0 ntfy-send-legacyref "$FIXTURES/ref.tar.gz"
 
-# --- Mock curl ----------------------------------------------------------------
 cat > "$TMP/bin/curl" <<'MOCK'
 #!/bin/bash
 out="" url=""

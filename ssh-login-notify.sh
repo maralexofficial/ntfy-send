@@ -1,39 +1,9 @@
 #!/bin/bash
-#
-# ssh-login-notify - send an ntfy notification on SSH login/logout.
-#
-# Intended as a PAM hook, e.g. in /etc/pam.d/sshd:
-#   session optional pam_exec.so /usr/local/bin/ssh-login-notify
-#
-# PAM provides PAM_TYPE (open_session / close_session), PAM_USER,
-# PAM_RHOST, PAM_SERVICE and PAM_TTY. This script never blocks a login:
-# it always exits 0, and the notification itself runs in the background.
-# Failures are reported via syslog (logger -t ssh-login-notify) instead
-# of being silently lost.
-#
-# Extra behaviour (all best-effort, never login-blocking):
-#   - Session duration: on login the epoch is recorded in a state file
-#     under NTFY_STATE_DIR (default /run/ntfy-send, fallback
-#     /tmp/ntfy-send); on logout the duration is computed and included
-#     in the message. A missing state file simply omits the duration.
-#   - Root logins are urgent (priority 5) and flagged as ROOT.
-#   - First login from an unknown remote host sends a priority-4
-#     "new IP" warning and records the host in the known-IPs file
-#     (default /var/lib/ntfy-send/known-ips). Disable with
-#     NTFY_NEW_IP_WARNING=false.
-#
-# Environment:
-#   NTFY_SEND_BIN        Path to ntfy-send (default
-#                        /usr/local/bin/ntfy-send, legacy fallback
-#                        /usr/bin/ntfy-send).
-#   NTFY_STATE_DIR       State directory for login epochs
-#                        (default /run/ntfy-send).
-#   NTFY_KNOWN_IPS_FILE  Known-IPs file (default
-#                        /var/lib/ntfy-send/known-ips).
-#   NTFY_NEW_IP_WARNING  "false" disables the new-IP warning
-#                        (default: enabled).
 
-# --- Path to ntfy-send -------------------------------------------------------
+# ssh-login-notify: ntfy notification on SSH login/logout (PAM hook).
+# Never blocks a login: always exits 0, sends in the background.
+# See docs/SSH.md.
+
 # Explicit override wins; otherwise prefer the canonical install path
 # and fall back to the legacy /usr/bin location from older installs.
 if [[ -n "${NTFY_SEND_BIN:-}" ]]; then
@@ -51,7 +21,6 @@ REMOTE_HOST="${PAM_RHOST:-local}"
 SERVICE="${PAM_SERVICE:-ssh}"
 TTY="${PAM_TTY:-}"
 
-# --- Helpers -----------------------------------------------------------------
 # sanitize_key: keep only safe characters for use in a file name.
 sanitize_key() {
   printf '%s' "$1" | tr -c 'A-Za-z0-9_.-' '_' | cut -c1-64
@@ -169,7 +138,6 @@ is_new_ip() {
   return 0
 }
 
-# --- Build the notification --------------------------------------------------
 IS_ROOT=0
 [[ "$USER_NAME" == "root" ]] && IS_ROOT=1
 
@@ -181,7 +149,6 @@ fi
 
 case "$PAM_TYPE" in
   open_session)
-    # Record the login epoch first (synchronous, cheap, local only).
     record_login_epoch
     TITLE="$HOST | ssh | login"
     MESSAGE="$USER_NAME logged in at $DATE (remote host: $REMOTE_HOST, service: $SERVICE$EXTRA)."
@@ -213,7 +180,6 @@ case "$PAM_TYPE" in
       MESSAGE="ROOT logout: $MESSAGE"
       TAGS="logout,ssh,root"
     fi
-    # Session duration, when a login was recorded for this session.
     LOGIN_EPOCH="$(read_login_epoch)"
     if [[ -n "$LOGIN_EPOCH" ]]; then
       NOW="$(date +%s 2>/dev/null)"

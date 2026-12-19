@@ -1,14 +1,7 @@
 #!/bin/bash
-#
-# tests/install.sh - test install.sh, update.sh and uninstall.sh.
-#
-# Everything runs against temporary paths (NTFY_SEND_ROOT under a
-# mktemp directory), never against the real /opt, /usr/local/bin or
-# /etc. No network is used: the installer runs from the git clone in
-# this repository, and updates run from copied source trees.
-# Run from the repository root: bash tests/install.sh
-#
-# Exit code 0 means all tests passed.
+
+# Scenario: install/update/uninstall in temp roots only, never the
+# real system paths; no network. Run: bash tests/install.sh
 
 set -u
 cd "$(dirname "$0")/.." || exit 1
@@ -23,13 +16,11 @@ BIN_DIR="$ROOT/usr/local/bin"
 CONFIG_DIR="$ROOT/etc/ntfy-send"
 CONFIG_FILE="$CONFIG_DIR/.env"
 
-# --- 1. update.sh without an install refuses ----------------------------
 OUT="$(bash update.sh </dev/null 2>&1)"
 EXIT=$?
 if [[ "$EXIT" -ne 0 ]]; then ok "update without install: exit non-zero"; else not_ok "update without install: exit non-zero (got 0)"; fi
 assert_contains "update without install: error message" "not installed" "$OUT"
 
-# --- 2. install.sh from the clone ---------------------------------------
 OUT="$(bash install.sh </dev/null 2>&1)"
 EXIT=$?
 assert_eq "install: exit 0" "0" "$EXIT"
@@ -58,13 +49,11 @@ OUT="$(NTFY_ENV_FILE="$CONFIG_FILE" "$BIN_DIR/ntfy-send" --dry-run "test" 2>&1)"
 EXIT=$?
 assert_eq "install: --dry-run via symlink exit 0" "0" "$EXIT"
 
-# --- 3. install.sh again refuses (points at update.sh) ------------------
 OUT="$(bash install.sh </dev/null 2>&1)"
 EXIT=$?
 if [[ "$EXIT" -ne 0 ]]; then ok "reinstall refused: exit non-zero"; else not_ok "reinstall refused: exit non-zero (got 0)"; fi
 assert_contains "reinstall refused: points at update.sh" "update.sh" "$OUT"
 
-# --- 3b. Reinstall with a custom .env keeps the .env --------------------
 printf '%s\n' 'TOKEN=tk_kept_token' 'SERVER=http://127.0.0.1:9' 'DEFAULT_TOPIC=kept-topic' > "$CONFIG_FILE"
 chmod 0600 "$CONFIG_FILE"
 OUT="$(NTFY_SEND_ALLOW_REINSTALL=true bash install.sh </dev/null 2>&1)"
@@ -72,7 +61,6 @@ EXIT=$?
 assert_eq "reinstall allowed: exit 0" "0" "$EXIT"
 assert_contains "reinstall allowed: .env kept" "tk_kept_token" "$(cat "$CONFIG_FILE")"
 
-# --- 4. update.sh with the same version is a no-op ----------------------
 # Source override points at this checkout (current VERSION), so no
 # download is attempted.
 OUT="$(NTFY_SEND_SOURCE_DIR="$PWD" bash "$INSTALL_DIR/update.sh" </dev/null 2>&1)"
@@ -81,7 +69,6 @@ assert_eq "update no-op: exit 0" "0" "$EXIT"
 assert_contains "update no-op: message" "already up to date" "$OUT"
 assert_no_file "update no-op: no backup created" "$INSTALL_DIR/backup"
 
-# --- 5. update.sh to a newer version: backup, .env preserved, version bumped -----
 NEW_SOURCE="$TMP/new-source"
 cp -a . "$NEW_SOURCE"
 rm -rf "$NEW_SOURCE/.git"
@@ -99,7 +86,6 @@ assert_file "update newer: backup has old ntfy-send.sh" "$BACKUP_DIR/ntfy-send.s
 assert_file "update newer: backup has old lib/send.sh" "$BACKUP_DIR/lib/send.sh"
 assert_contains "update newer: backup has old .env" "tk_kept_token" "$(cat "$BACKUP_DIR/.env" 2>/dev/null || true)"
 
-# --- 6. Downgrade guard ---------------------------------------------------
 OLD_SOURCE="$TMP/old-source"
 cp -a . "$OLD_SOURCE"
 rm -rf "$OLD_SOURCE/.git"
@@ -116,7 +102,6 @@ assert_eq "downgrade allowed: exit 0" "0" "$EXIT"
 assert_eq "downgrade allowed: version back to 1.0.0" "1.0.0" "$(tr -d '[:space:]' < "$INSTALL_DIR/VERSION")"
 assert_contains "downgrade allowed: .env still preserved" "tk_kept_token" "$(cat "$CONFIG_FILE")"
 
-# --- 7. uninstall.sh keeps .env and backups ------------------------------
 OUT="$(bash "$INSTALL_DIR/uninstall.sh" </dev/null 2>&1)"
 EXIT=$?
 assert_eq "uninstall: exit 0" "0" "$EXIT"
@@ -128,7 +113,6 @@ assert_file "uninstall: .env kept" "$CONFIG_FILE"
 assert_contains "uninstall: .env content kept" "tk_kept_token" "$(cat "$CONFIG_FILE")"
 if [[ -d "$INSTALL_DIR/backup" ]]; then ok "uninstall: backups kept"; else not_ok "uninstall: backups kept"; fi
 
-# --- 8. Reinstall, then --purge --yes removes everything -----------------
 OUT="$(bash install.sh </dev/null 2>&1)"
 EXIT=$?
 assert_eq "reinstall after uninstall: exit 0" "0" "$EXIT"
@@ -138,13 +122,11 @@ assert_eq "uninstall --purge: exit 0" "0" "$EXIT"
 assert_no_file "uninstall --purge: install dir removed" "$INSTALL_DIR"
 assert_no_file "uninstall --purge: config dir removed" "$CONFIG_DIR"
 
-# --- 9. Uninstall when nothing is installed is a no-op -------------------
 OUT="$(bash install.sh </dev/null 2>&1 >/dev/null; bash "$INSTALL_DIR/uninstall.sh" --purge --yes </dev/null 2>&1; bash uninstall.sh </dev/null 2>&1)"
 EXIT=$?
 assert_eq "uninstall nothing installed: exit 0" "0" "$EXIT"
 assert_contains "uninstall nothing installed: message" "not installed" "$OUT"
 
-# --- 10. --purge without --yes and without a terminal refuses ------------
 bash install.sh >/dev/null 2>&1
 OUT="$(bash "$INSTALL_DIR/uninstall.sh" --purge </dev/null 2>&1)"
 EXIT=$?
@@ -153,7 +135,6 @@ assert_file "purge without --yes: nothing removed" "$INSTALL_DIR/ntfy-send.sh"
 # Clean up (purge for real so the temp dir is empty for the trap).
 bash "$INSTALL_DIR/uninstall.sh" --purge --yes >/dev/null 2>&1 || true
 
-# --- 11. Rollback to a pre-lib (1.2.x-style) source and back -------------
 # The legacy source is a standalone ntfy-send.sh without lib/, like
 # 1.2.x: the new updater must remove lib/ (backed up), the old
 # script must work, and updating back must reinstall lib/.

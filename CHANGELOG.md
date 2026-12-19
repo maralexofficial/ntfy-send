@@ -7,6 +7,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- Comment cleanup per the comment policy (docs/ authoritative,
+  comments only why): file headers shortened to purpose, invariant
+  and docs reference, section banners and what-comments removed,
+  test suites carry a short scenario header. No behaviour change.
+  `scripts/guard.py` now warns on header blocks over 10 lines.
+
 - `ntfy-send.sh` split by responsibility: the entrypoint (101 lines)
   resolves the real script path (symlink, PATH, clone, extracted
   tarball), answers `--version` without configuration, and sources

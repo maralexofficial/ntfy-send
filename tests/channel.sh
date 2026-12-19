@@ -1,18 +1,7 @@
 #!/bin/bash
-#
-# tests/channel.sh - test the release-channel source selection of
-# bootstrap.sh (install/update/migrate modes) and the local-tree
-# behaviour of install.sh/update.sh/migrate.sh.
-#
-# Hermetic: a mock curl earlier in PATH serves fixture GitHub API
-# responses, release tarballs and SHA256SUMS files from a temp
-# directory. No network is used and nothing outside the temp roots
-# is touched. bootstrap.sh runs piped (bash -s -- <mode> <
-# bootstrap.sh) so the online download path is exercised, not the
-# clone path.
-# Run from the repository root: bash tests/channel.sh
-#
-# Exit code 0 means all tests passed.
+
+# Scenario: bootstrap release-channel selection with fixture API/
+# tarballs via mock curl, piped like online. Run: bash tests/channel.sh
 
 set -u
 cd "$(dirname "$0")/.." || exit 1

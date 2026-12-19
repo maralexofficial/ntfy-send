@@ -1,7 +1,6 @@
 # Sourced by tests/run.sh (in order, shared harness state);
 # not a standalone suite. Sections: 16-17, ssh-login-notify.sh.
 
-# --- 16. ssh-login-notify.sh ------------------------------------------------
 # Mock ntfy-send: record its arguments.
 NTFY_MOCK="$TMP/mock-ntfy-send"
 cat > "$NTFY_MOCK" <<'EOF'
@@ -43,7 +42,6 @@ else
   ok "ssh-login-notify unknown PAM_TYPE: ntfy-send not called"
 fi
 
-# --- 17. ssh-login-notify: duration, root, new IP ---------------------------
 # Test state lives in temp dirs, never in the real /run or /var/lib.
 export NTFY_STATE_DIR="$TMP/state"
 export NTFY_KNOWN_IPS_FILE="$TMP/known-ips"

@@ -2,42 +2,9 @@
 set -Eeuo pipefail
 
 # ntfy-send bootstrap: the one release-channel mechanism for online
-# install/update/migrate (development/production standard).
-#
-#   bash bootstrap.sh install [--channel stable|dev]
-#                             [--version vX.Y.Z] [installer args...]
-#   bash bootstrap.sh update  [--channel stable|dev]
-#                             [--version vX.Y.Z] [--allow-downgrade] [ref]
-#   bash bootstrap.sh migrate [--channel stable|dev]
-#                             [--version vX.Y.Z] [--dry-run] [--yes] [ref]
-#
-# Default channel is stable: the latest non-prerelease GitHub
-# Release, resolved through the GitHub API so the tarball and
-# SHA256SUMS always come from the same tag. The tarball checksum is
-# verified before extraction and the payload VERSION must match the
-# tag; a missing release, a missing asset or a checksum mismatch
-# aborts (fail closed) and never falls back to main. --version pins
-# one exact release (in update mode also the explicit rollback).
-# --channel dev is the explicit opt-in to the development state on
-# main, unverified. NTFY_SEND_REF / a positional ref in update and
-# migrate mode is the legacy unverified git-ref override.
-#
-# The repository slug comes from NTFY_SEND_REPO when set; otherwise
-# it is derived from the origin of the local git clone bootstrap
-# runs in/near (https, ssh and SSH-alias remote forms), falling back
-# to the documented default maralexofficial/ntfy-send without a
-# clone or with an unparseable origin. The same slug is used for
-# the stable and the dev channel.
-#
-# Selection flags and environment (NTFY_SEND_CHANNEL,
-# NTFY_SEND_VERSION, NTFY_SEND_REPO, NTFY_SEND_REF) are consumed
-# here and never forwarded: the extracted install.sh/update.sh/
-# migrate.sh run their local tree and cannot recurse into another
-# download. Those scripts are local-tree only; online entry is
-# always this bootstrap, e.g.:
-#   curl -fsSL https://github.com/maralexofficial/ntfy-send/releases/latest/download/bootstrap.sh | sudo bash -s -- install
-# From a git clone, run bash install.sh / bash update.sh /
-# bash migrate.sh directly; the clone is the source.
+# install/update/migrate. Fail-closed: SHA-256 verified stable
+# release by default, never a silent main fallback.
+# See docs/INSTALL.md (release channels).
 
 REPO_SLUG="${NTFY_SEND_REPO:-maralexofficial/ntfy-send}"
 REF="${NTFY_SEND_REF:-}"
@@ -87,7 +54,6 @@ forwarded (update: --allow-downgrade; migrate: --dry-run, --yes).
 EOF
 }
 
-# --- Release channel (the single implementation) -----------------------------
 # Source selection:
 #   default          latest stable GitHub Release, SHA-256 verified
 #   --version vX.Y.Z that exact release, SHA-256 verified (pin/rollback)
@@ -254,7 +220,6 @@ download_release_payload() {
   SOURCE_FROM_RELEASE=true
 }
 
-# --- Argument parsing ---------------------------------------------------------
 if [[ $# -lt 1 ]]; then
   printf '[FAIL] Missing mode: expected install, update or migrate.\n' >&2
   usage >&2

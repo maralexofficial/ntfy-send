@@ -1,11 +1,6 @@
-# tests/lib/harness.sh - shared test harness for all suites.
-#
-# Sourced (never executed directly) by tests/run.sh, tests/install.sh,
-# tests/migrate.sh, tests/channel.sh and tests/build-release.sh after
-# they cd to the repository root, so all paths here are repo-relative.
-# Provides the PASS/FAIL counters, a temp directory removed on EXIT,
-# CURRENT_VERSION, the assert helpers and harness_summary. Suite
-# specific setup and helpers stay in the suite entry points.
+
+# Shared test harness (counters, temp dir, asserts), sourced by all
+# suites after they cd to the repo root; never executed directly.
 
 CURRENT_VERSION="$(tr -d '[:space:]' < VERSION)"
 

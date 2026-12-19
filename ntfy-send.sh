@@ -1,18 +1,8 @@
 #!/bin/bash
-#
-# ntfy-send - send a notification to an ntfy server from the shell.
-#
-# Configuration is read from an env file (default /etc/ntfy-send/.env,
-# override with NTFY_ENV_FILE). The file is parsed as data, never sourced
-# or executed: only SERVER, TOKEN and DEFAULT_TOPIC are recognised.
-#
-# This script is the entrypoint; the implementation lives in lib/
-# next to it (lib/help.sh, lib/validate.sh, lib/config.sh,
-# lib/args.sh, lib/send.sh). The lib/ directory is part of the
-# installation and must stay next to the real script: copying
-# ntfy-send.sh on its own is not a supported installation.
-#
-# See README.md and docs/CONFIGURATION.md for details.
+
+# ntfy-send entrypoint: send a notification to an ntfy server.
+# Implementation lives in lib/ next to the real script; the env
+# file is parsed as data, never executed. See docs/USAGE.md.
 
 # Resolve the real script path first: the installed
 # /usr/local/bin/ntfy-send is a symlink to /opt/ntfy-send/ntfy-send.sh,

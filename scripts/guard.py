@@ -1,40 +1,7 @@
 #!/usr/bin/env python3
-"""Code-structure guard for Maralex projects.
+"""Code-structure guard: file size, god-files, duplicates, header blocks.
 
-Checks a repository tree for violations of the development standard
-(small files, one responsibility per file, no duplicated mechanics):
-
-  a) File size: warn above ``warn_lines`` (default 400),
-     fail above ``fail_lines`` (default 700).
-  b) God-file signals (heuristics, see ``god_signals``): many top-level
-     functions/classes, many route registrations, many SQL statements
-     in one file. Two or more signals = failure, one = warning.
-  c) Duplicated code blocks: normalized line-window hashing
-     (default window 8 significant lines). Blocks found in 2+ places
-     are reported; failure above ``duplicate_fail_blocks`` (default 5).
-  d) TODO/FIXME count (informational; failure only if a limit is set).
-
-Configuration: optional ``guard.json`` in the repo root:
-
-    {
-      "warn_lines": 400,
-      "fail_lines": 700,
-      "duplicate_window": 8,
-      "duplicate_fail_blocks": 5,
-      "todo_limit": null,
-      "ignore": ["vendor/**", "**/*.min.js"],
-      "allowlist": [
-        {"path": "src/legacy.js", "reason": "split planned, issue #12",
-         "expires": "2027-01-31"}
-      ]
-    }
-
-Allowlist entries need a reason AND an expiry date. Expired entries
-fail the run, so exceptions cannot become permanent by accident.
-
-Exit codes: 0 = ok (warnings allowed), 1 = violations, 2 = usage error.
-The guard never modifies files. Python 3 stdlib only, no dependencies.
-
+Config via guard.json in the repo root; never modifies files.
 Usage: python3 guard.py [repo-root] [--json] [--config guard.json]
 """
 
@@ -154,6 +121,33 @@ def god_signals(text: str, cfg: dict) -> list[str]:
     return signals
 
 
+def header_block_lines(lines: list[str]) -> int:
+    """Leading comment/docstring block length (comment policy check).
+
+    Skips shebang, a leading ``set`` line and blank lines; counts the
+    contiguous ``#`` block or a Python module docstring. Why: docs/
+    is authoritative, headers stay purpose + invariant + docs ref.
+    """
+    i = 0
+    if lines and lines[0].startswith("#!"):
+        i = 1
+    if i < len(lines) and lines[i].startswith("set "):
+        i += 1
+    while i < len(lines) and not lines[i].strip():
+        i += 1
+    if i < len(lines) and lines[i].lstrip().startswith('"""'):
+        j = i + 1
+        if lines[i].count('"""') >= 2 and len(lines[i].strip()) > 3:
+            return 1
+        while j < len(lines) and '"""' not in lines[j]:
+            j += 1
+        return min(j, len(lines) - 1) - i + 1
+    start = i
+    while i < len(lines) and lines[i].lstrip().startswith("#"):
+        i += 1
+    return i - start
+
+
 def normalize_line(line: str) -> str:
     """Normalize a line for duplicate detection; '' = insignificant."""
     stripped = line.strip()
@@ -239,6 +233,11 @@ def run(root: Path, cfg: dict, today: datetime.date | None = None) -> dict:
         lines = text.splitlines()
         file_lines[rel] = lines
         todo_total += len(TODO_RE.findall(text))
+        header = header_block_lines(lines)
+        if header > 10:
+            warnings.append(
+                f"{rel}: header block {header} lines (warn above 10; "
+                "docs/ is authoritative, comments only why)")
         if rel in allowed:
             continue
         count = len(lines)

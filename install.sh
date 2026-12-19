@@ -1,35 +1,9 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-# ntfy-send installer.
-#
-# Installs ntfy-send system-wide:
-#   program files  /opt/ntfy-send/ (ntfy-send.sh, lib/*.sh,
-#                  ssh-login-notify.sh, bootstrap.sh, install.sh,
-#                  update.sh, uninstall.sh, migrate.sh, VERSION)
-#                  lib/ belongs to the installation: ntfy-send.sh
-#                  sources lib/*.sh next to the real script.
-#   symlinks       /usr/local/bin/ntfy-send,
-#                  /usr/local/bin/ssh-login-notify
-#   configuration  /etc/ntfy-send/.env (0600, created from .env.example
-#                  only when missing, never overwritten)
-#
-# Local-tree only: run from a git clone (bash install.sh) or let
-# bootstrap.sh download and verify the release payload and run this
-# script from the extracted tree:
-#   curl -fsSL https://github.com/maralexofficial/ntfy-send/releases/latest/download/bootstrap.sh | sudo bash -s -- install
-# Piped on its own without a local tree, this script refuses and
-# points at bootstrap.sh. See docs/INSTALL.md.
-#
-# Re-running install.sh over an existing installation is refused by
-# default: use update.sh for updates. Set NTFY_SEND_ALLOW_REINSTALL=true
-# only for an explicit full reinstall.
-#
-# Testing overrides (see docs/INSTALL.md): NTFY_SEND_ROOT prefixes all
-# paths, NTFY_SEND_INSTALL_DIR / NTFY_SEND_BIN_DIR /
-# NTFY_SEND_CONFIG_DIR override single paths, NTFY_SEND_TEST_INSTALL=true
-# skips the root and standard-path checks, NTFY_SEND_SOURCE_DIR forces a
-# source directory instead of the clone/download detection.
+# ntfy-send installer (local-tree only; online entry is bootstrap.sh).
+# Never overwrites an existing .env (0600, holds the token).
+# See docs/INSTALL.md.
 
 ROOT="${NTFY_SEND_ROOT:-}"
 INSTALL_DIR="${NTFY_SEND_INSTALL_DIR:-${ROOT}/opt/ntfy-send}"
@@ -101,7 +75,6 @@ for command_name in bash tar install ln readlink; do
   command -v "$command_name" >/dev/null 2>&1 || fail "Required command not found: $command_name"
 done
 
-# --- Resolve the source ------------------------------------------------------
 # 1. Explicit override (tests, bootstrap.sh). 2. The directory this
 #    script runs from, when it holds a checkout (git clone) or an
 #    extracted release payload. There is no download here: online
@@ -132,7 +105,6 @@ done
 NEW_VERSION="$(tr -d '[:space:]' < "$SOURCE_ROOT/VERSION")"
 [[ "$NEW_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "Invalid version in source VERSION file: '$NEW_VERSION'"
 
-# --- Safety checks on the install directory ---------------------------------
 [[ "$INSTALL_DIR" == /* && "$INSTALL_DIR" != "/" && "$INSTALL_DIR" != "/opt" && "$INSTALL_DIR" != "/usr" && "$INSTALL_DIR" != "/usr/local" && "$INSTALL_DIR" != "/var" && "$INSTALL_DIR" != "/etc" ]] || fail "Unsafe installation directory path: $INSTALL_DIR"
 [[ "${INSTALL_DIR##*/}" == "ntfy-send" ]] || fail "Installation directory must be named ntfy-send."
 [[ ! -L "$INSTALL_DIR" ]] || fail "Refusing a symlinked installation directory: $INSTALL_DIR"
@@ -176,7 +148,6 @@ install -d -m 0755 "$INSTALL_DIR"
 install -d -m 0755 "$BIN_DIR"
 install -d -m 0755 "$CONFIG_DIR"
 
-# --- Program files -----------------------------------------------------------
 for script in ntfy-send.sh ssh-login-notify.sh bootstrap.sh install.sh update.sh uninstall.sh migrate.sh; do
   install -m 0755 "$SOURCE_ROOT/$script" "$INSTALL_DIR/$script"
 done
@@ -197,7 +168,6 @@ else
   chmod 0600 "$MARKER"
 fi
 
-# --- Configuration (never overwrite an existing .env) -----------------------
 if [[ -f "$CONFIG_FILE" ]]; then
   info "Keeping existing configuration: $CONFIG_FILE"
 else
@@ -206,16 +176,13 @@ else
 fi
 chmod 0600 "$CONFIG_FILE" 2>/dev/null || true
 
-# --- Symlinks ----------------------------------------------------------------
 ln -sf "$INSTALL_DIR/ntfy-send.sh" "$BIN_DIR/ntfy-send"
 ln -sf "$INSTALL_DIR/ssh-login-notify.sh" "$BIN_DIR/ssh-login-notify"
 
-# --- Legacy location ---------------------------------------------------------
 if [[ -z "$ROOT" && ( -e /usr/bin/ntfy-send || -e /usr/bin/ssh-login-notify ) ]]; then
   warn "A legacy manual install exists under /usr/bin. Run migrate.sh to move it to the canonical layout cleanly (backup, PAM line, old files moved); until then /usr/local/bin wins in the default PATH."
 fi
 
-# --- Verification ------------------------------------------------------------
 INSTALLED_VERSION="$("$BIN_DIR/ntfy-send" --version 2>/dev/null)" || fail "Verification failed: $BIN_DIR/ntfy-send --version did not run."
 [[ "$INSTALLED_VERSION" == "ntfy-send $NEW_VERSION" ]] || fail "Verification failed: installed version is '$INSTALLED_VERSION', expected 'ntfy-send $NEW_VERSION'."
 NTFY_ENV_FILE="$CONFIG_FILE" "$BIN_DIR/ntfy-send" --dry-run "ntfy-send test" >/dev/null 2>&1 || fail "Verification failed: $BIN_DIR/ntfy-send --dry-run did not succeed. Check $CONFIG_FILE."
